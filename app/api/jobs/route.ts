@@ -30,6 +30,7 @@ async function settings() {
       defaultPaper: "A4",
       defaultMedia: "hvs",
       prices: { hvs: 500, matte: 1000, other: 1000 },
+      announcement: "",
       printer: { name: "", paperSizes: [] },
     };
     await mkdir(DATA, { recursive: true });
@@ -69,6 +70,7 @@ export async function GET() {
         matte: Number(s.prices?.matte ?? 1000),
         other: Number(s.prices?.other ?? 1000),
       },
+      announcement: s.announcement || "",
       printer: {
         name: s.printer?.name || "",
         paperSizes: Array.isArray(s.printer?.paperSizes)
@@ -123,6 +125,7 @@ export async function POST(req: Request) {
   const color = String(form.get("color") || "bw");
   const media = String(form.get("media") || s.defaultMedia || "hvs");
   const size = String(form.get("size") || s.defaultPaper || "A4");
+  const orientation = String(form.get('orientation') || 'portrait').toLowerCase() === 'landscape' ? 'landscape' : 'portrait';
   const pages = String(form.get("pages") || "all").trim() || "all";
     const laminating = String(form.get('laminating') || 'false') === 'true';
 const nativeSettings = String(form.get("native_settings") || "true") === "true";
@@ -199,6 +202,7 @@ const nativeSettings = String(form.get("native_settings") || "true") === "true";
     laminating,
     laminating_price_per_sheet: laminatingPricePerSheet,
     size,
+ orientation,
     custom_size: customSize,
     manual_processing: customSize,
     pages,

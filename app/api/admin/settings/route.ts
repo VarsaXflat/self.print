@@ -5,6 +5,7 @@ import { adminOk, settingsPath } from "../_util";
 
 const defaults = {
   maintenance: false,
+  announcement: "",
   defaultPaper: "A4",
   defaultMedia: "hvs",
   prices: {

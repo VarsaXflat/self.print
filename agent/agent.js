@@ -249,12 +249,13 @@ async function printerStatus() {
 }
 
 
-async function imageToPdf(imageFile,pdfFile,size) {
+async function imageToPdf(imageFile,pdfFile,size,orientation="portrait") {
   const sizes = {
     A4: [595.28, 841.89],
     F4: [612, 936]
   };
-  const page = sizes[String(size || "A4")] || sizes.A4;
+  let page = sizes[String(size || "A4")] || sizes.A4;
+  if (orientation === "landscape") page = [page[1], page[0]];
   await new Promise((resolve,reject) => {
     const doc = new PDFDocument({ size: page, margin: 0 });
     const out = fs.createWriteStream(pdfFile);
@@ -286,7 +287,7 @@ async function nativePrint(file, job, printerName) {
   if (ext === ".png" || ext === ".jpg" || ext === ".jpeg") {
     temporaryPdf = path.join(jobsDir, String(job.id) + "-print.pdf");
     console.log("CONVERTING IMAGE TO:", temporaryPdf);
-    await imageToPdf(file, temporaryPdf, job.size);
+    await imageToPdf(file, temporaryPdf, job.size, job.orientation);
     printFile = temporaryPdf;
     console.log("PDF EXISTS:", fs.existsSync(printFile));
     console.log("PDF SIZE:", fs.existsSync(printFile) ? fs.statSync(printFile).size : 0);
@@ -401,52 +402,7 @@ async function processJob() {
       }
     );
 
-    if (ext === ".pdf") {
-      await print(
-        local,
-        {
-          printer:
-            PRINTER ||
-            undefined,
-
-          copies:
-            Number(job.copies) || 1,
-
-          pages:
-            job.pages &&
-            job.pages !== "all"
-              ? job.pages
-              : undefined,
-
-          monochrome:
-            job.color === "bw",
-
-          silent: true
-        }
-      );
-    } else {
-      console.log(
-        "Native print:",
-        ext
-      );
-
-      if (
-        job.pages &&
-        job.pages !== "all"
-      ) {
-        console.log(
-          "Page range format non-PDF:",
-          job.pages
-        );
-      }
-
-      await nativePrint(
-        local,
-        job,
-        (await getPrinterInfo()).name
-      );
-    }
-
+    if (ext === ".pdf") {       await print(         local,         {           printer: PRINTER || undefined,           copies: Number(job.copies) || 1,           pages: job.pages && job.pages !== "all" ? job.pages : undefined,           monochrome: job.color === "bw",           orientation: job.orientation === "landscape" ? "landscape" : "portrait",           silent: true         }       );     }
     await api(
       SERVER +
       "/api/agent/jobs/" +

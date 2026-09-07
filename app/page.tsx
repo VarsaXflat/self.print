@@ -10,10 +10,10 @@ const money=(n:number)=>`Rp ${Number(n||0).toLocaleString("id-ID")}`;const media
 export default function Home(){
   const [queue,setQueue]=useState<Job[]>([]);
   const [settings,setSettings]=useState<Settings>({maintenance:false,defaultPaper:"A4",defaultMedia:"hvs",prices:{hvs:500,color:1000,other:1000},printer:{paperSizes:[]}});
-  const [file,setFile]=useState<File|null>(null); const [copies,setCopies]=useState(1); const [color,setColor]=useState("bw");
+  const [file,setFile]=useState<File|null>(null); const [copies,setCopies]=useState(1); const [color,setColor]=useState("color");
   const [detectedPages,setDetectedPages]=useState<number|null>(null);
   const [countingPages,setCountingPages]=useState(false);
-  const [size,setSize]=useState("A4"); const [media,setMedia]=useState("hvs"); const [laminating,setLaminating]=useState(false); const [pages,setPages]=useState("all"); const [note,setNote]=useState(""); const [job,setJob]=useState<Job|null>(null); const [message,setMessage]=useState("");
+  const [size,setSize]=useState("A4"); const [orientation,setOrientation]=useState("portrait"); const [media,setMedia]=useState("hvs"); const [laminating,setLaminating]=useState(false); const [pages,setPages]=useState("all"); const [note,setNote]=useState(""); const [job,setJob]=useState<Job|null>(null); const [message,setMessage]=useState("");
   const [senderName,setSenderName]=useState(String()); const [senderPhone,setSenderPhone]=useState(String());
   const [chat,setChat]=useState<any[]>([]); const [chatText,setChatText]=useState(""); const fileExt=file?.name.split(".").pop()?.toLowerCase()||"";
   const timer=useRef<any>(null);
@@ -24,7 +24,8 @@ export default function Home(){
   defaultPaper: d.defaultPaper || x.defaultPaper || "A4",
   defaultMedia: d.defaultMedia || x.defaultMedia || "hvs",
   prices: d.prices || x.prices,
-  printer: d.printer || x.printer
+   printer: d.printer || x.printer,
+   announcement: d.announcement || x.announcement || ""
 })); if(!job && d.jobs?.length===0){}}catch{}}
   useEffect(()=>{load(); const t=setInterval(load,3000); return()=>clearInterval(t)},[]);
   useEffect(()=>{if(settings.defaultPaper) setSize((x:string)=>x==="A4"?settings.defaultPaper:x)},[settings.defaultPaper]);
@@ -37,7 +38,7 @@ export default function Home(){
   const total=(pricePerSheet+laminatingPrice)*sheets*copies;
   const queueBefore=job?queue.filter(x=>{const t=new Date(x.created_at).getTime();const jt=new Date(job.created_at).getTime();return t<jt&&["queued","claimed","printing"].includes(x.status)}):[];
   const queuePosition=job&&job.status==="queued"?queueBefore.length+1:0;
-  const queueText=job?.status==="queued"?`Menunggu antrean A� Posisi ${queuePosition}`:job?.status_detail||"";
+  const queueText=job?.status==="queued"?`Menunggu antrean AÃ¯Â¿Â½ Posisi ${queuePosition}`:job?.status_detail||"";
 
   async function handleFileChange(nextFile: File|null) {
     setFile(nextFile);
@@ -62,34 +63,35 @@ export default function Home(){
     }
   }
   async function submit(e:React.FormEvent){e.preventDefault();setMessage("");if(settings.maintenance){setMessage("Layanan sedang maintenance oleh admin.");return}if(!file){setMessage("Silakan pilih file.");return}if(!senderName.trim()){setMessage("Nama pengirim wajib diisi.");return}if(size==="custom"&&!note.trim()){setMessage("Untuk ukuran Custom, jelaskan kebutuhan ukuran pada Note / Catatan.");return}if(countingPages||detectedPages===null){setMessage("Tunggu sampai jumlah halaman selesai dihitung.");return}
-    const f=new FormData();f.append("file",file);f.append("sender_name",senderName.trim());f.append("sender_phone",senderPhone.trim());f.append("copies",String(copies));f.append("detected_pages",String(detectedPages||1));f.append("color",color);f.append("size",size);f.append("media",media);f.append('laminating',String(laminating));f.append("pages",pages);f.append("note",note);f.append("native_settings","true");
+    const f=new FormData();f.append("file",file);f.append("sender_name",senderName.trim());f.append("sender_phone",senderPhone.trim());f.append("copies",String(copies));f.append("detected_pages",String(detectedPages||1));f.append("color",color);f.append("size",size);f.append("orientation",orientation);f.append("orientation",orientation);f.append("media",media);f.append('laminating',String(laminating));f.append("pages",pages);f.append("note",note);f.append("native_settings","true");
     const r=await fetch("/api/jobs",{method:"POST",body:f});const d=await r.json();if(!r.ok){setMessage(d.error||"Gagal membuat antrean.");return}setJob(d);setChat([]);
   }
   async function sendChat(){if(!job||!chatText.trim())return;await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({job:job.id,from:"consumer",message:chatText})});setChatText("");}
 
-  if(settings.maintenance&&!job) return <main className="container"><section className="card"><div className="brand">PRINT STAND</div><div className="maintenance"><div className="big-icon">ðŸ”§</div><h1>Sedang Maintenance</h1><p>Aktivitas pencetakan sementara ditutup. Silakan coba kembali setelah admin membuka layanan.</p></div></section></main>;
+  if(settings.maintenance&&!job) return <main className="container"><section className="card"><div className="brand">PRINT STAND</div><div className="maintenance"><div className="big-icon">ÃƒÂ°Ã…Â¸Ã¢â‚¬ÂÃ‚Â§</div><h1>Sedang Maintenance</h1><p>Aktivitas pencetakan sementara ditutup. Silakan coba kembali setelah admin membuka layanan.</p></div></section></main>;
   return <main className="container"><section className="card wide-card"><header className="topbar"><div><div className="brand">PRINT STAND</div><h1>Cetak dari HP</h1><p className="description">Upload file, pilih pengaturan, lalu pantau antrean sampai selesai.</p></div><a href="/admin" className="admin-link">Admin</a></header>
-
     <a href="/queue" className="queue-check-button">CEK ANTREAN CETAK</a>
+
+      {settings.announcement&&<div className="announcement"><strong>PENGUMUMAN</strong><div>{settings.announcement}</div></div>}
 
     {!job?<form onSubmit={submit}>
        <div className="grid three">
          <label>Nama Pengirim<input value={senderName} onChange={e=>setSenderName(e.target.value)} placeholder="Nama untuk pengambilan" required /></label>
          <label>Nomor HP <small>(opsional)</small><input value={senderPhone} onChange={e=>setSenderPhone(e.target.value)} placeholder="Contoh: 08123456789" inputMode="tel" /></label>
        </div>
-      <label className="upload"><span>ðŸ“„ Pilih Dokumen / Foto</span><input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt" onChange={e=>handleFileChange(e.target.files?.[0]||null)}/>{file&&<small>{file.name}</small>}<small>PDF, Word, Excel, PowerPoint, JPG, PNG, WebP, TXT â€” maks. 50 MB</small></label>
+      <label className="upload"><span>ÃƒÂ°Ã…Â¸Ã¢â‚¬Å“Ã¢â‚¬Å¾ Pilih Dokumen / Foto</span><input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt" onChange={e=>handleFileChange(e.target.files?.[0]||null)}/>{file&&<small>{file.name}</small>}<small>PDF, Word, Excel, PowerPoint, JPG, PNG, WebP, TXT ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â maks. 50 MB</small></label>
       <div className="section-title">Pengaturan cetak</div>
       <div className="grid three">
         <label>Media<select value={media} onChange={e=>setMedia(e.target.value)}><option value="hvs">Plain paper</option><option value="matte">Matte paper</option><option value="premium_glossy">Premium Glossy</option><option value="photo_glossy">Photo Paper Glossy</option></select><small>Jenis media/kertas printer. <span className="media-info-wrap"><span className="media-info-bubble">i</span><span className="media-info-note">Plain paper = HVS untuk dokumen umum. Matte paper = kertas doff sejenis kertas sampul. Jika ingin request warna tertentu untuk Matte paper, tuliskan detailnya pada Note / Catatan. Premium Glossy = kertas foto glossy sekitar 200 gsm, lebih tipis. Photo Paper Glossy = kertas foto glossy sekitar 260 gsm, lebih tebal dan memiliki tekstur.</span></span></small></label>
-        <label>Ukuran<select value={size} onChange={e=>setSize(e.target.value)}><option value="A4">A4</option><option value="F4">F4</option><option value="custom">Custom</option></select><small>{size==="custom"?"Ukuran custom harus dijelaskan pada Note / Catatan. Admin akan memprosesnya secara manual.":"Ukuran kertas yang tersedia: A4, F4, atau Custom."}</small></label><label className="checkbox-option"><input type="checkbox" checked={laminating} onChange={e=>setLaminating(e.target.checked)}/><span>Laminating — Rp 5.000 / lembar</span></label>
+        <label>Ukuran<select value={size} onChange={e=>setSize(e.target.value)}><option value="A4">A4</option><option value="F4">F4</option><option value="custom">Custom</option></select><small>{size==="custom"?"Ukuran custom harus dijelaskan pada Note / Catatan. Admin akan memprosesnya secara manual.":"Ukuran kertas yang tersedia: A4, F4, atau Custom."}</small></label><label>Orientasi<select value={orientation} onChange={e=>setOrientation(e.target.value)}><option value="portrait">Portrait (Tegak)</option><option value="landscape">Landscape (Mendatar)</option></select><small>Dokumen akan dicetak mengikuti orientasi yang dipilih.</small></label><label className="checkbox-option"><input type="checkbox" checked={laminating} onChange={e=>setLaminating(e.target.checked)}/><span>Laminating Ã¢â‚¬â€ Rp 5.000 / lembar</span></label>
         <label>Warna<select value={color} onChange={e=>setColor(e.target.value)}><option value="bw">Hitam Putih</option><option value="color">Warna</option></select></label>
       </div>
       <label>Halaman yang dicetak<input value={pages} onChange={e=>setPages(e.target.value)} placeholder="all atau contoh: 1-3,5,8"/><small>Untuk PDF dapat memilih halaman/range. File Office dipertahankan dalam format asli dan agent tidak memaksa layout.</small></label>
       <div className="total"><span>Jumlah halaman</span><strong>{countingPages?"Menghitung...":detectedPages===null?"-":selectedSheets}</strong></div>
-      <label>Jumlah Copy<div className="counter"><button type="button" onClick={()=>setCopies(Math.max(1,copies-1))}>âˆ’</button><strong>{copies}</strong><button type="button" onClick={()=>setCopies(copies+1)}>+</button></div></label>
+      <label>Jumlah Copy<div className="counter"><button type="button" onClick={()=>setCopies(Math.max(1,copies-1))}>ÃƒÂ¢Ã‹â€ Ã¢â‚¬â„¢</button><strong>{copies}</strong><button type="button" onClick={()=>setCopies(copies+1)}>+</button></div></label>
       <label>Note / Catatan{size==="custom"&&<small className="warning">Untuk ukuran Custom, wajib jelaskan kebutuhan ukuran pada catatan.</small>}<textarea value={note} onChange={e=>setNote(e.target.value)} placeholder={size==="custom"?"Contoh: ukuran 20 x 30 cm, portrait, potong sesuai ukuran...":"Contoh: tolong staples 2 lembar..."}/></label>
       <div className="total"><span>Harga per lembar</span><strong>{money(pricePerSheet)}</strong></div><div className="total"><span>Total</span><strong>{money(total)}</strong></div><p className="payment-note">Pembayaran ditampilkan sebagai total harga. Proses penentuan harga dilakukan oleh sistem berdasarkan tarif admin.</p>
-      {media!=="hvs"&&<div className="warning">âš ï¸ Media selain HVS memerlukan verifikasi admin sebelum diproses.</div>}
+      {media!=="hvs"&&<div className="warning">ÃƒÂ¢Ã…Â¡Ã‚Â ÃƒÂ¯Ã‚Â¸Ã‚Â Media selain HVS memerlukan verifikasi admin sebelum diproses.</div>}
       <button className="primary" type="submit">KIRIM KE ANTREAN</button>{message&&<div className="message">{message}</div>}
 
     </form>:<div>
@@ -103,7 +105,7 @@ export default function Home(){
       <button className="secondary" onClick={()=>location.reload()}>CETAK DOKUMEN LAIN</button>
     </div>}</section></main>
 }
-function statusLabel(s:string){return ({queued:"TERTUNDA",claimed:"DIPROSES",printing:"DICETAK",completed:"SELESAI âœ“",failed:"GAGAL",cancelled:"DIBATALKAN"} as any)[s]||s}
+function statusLabel(s:string){return ({queued:"TERTUNDA",claimed:"DIPROSES",printing:"DICETAK",completed:"SELESAI ÃƒÂ¢Ã…â€œÃ¢â‚¬Å“",failed:"GAGAL",cancelled:"DIBATALKAN"} as any)[s]||s}
 
 
 
