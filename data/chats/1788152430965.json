@@ -1,0 +1,14 @@
+{
+  "messages": [
+    {
+      "from": "admin",
+      "message": "tes",
+      "at": "2026-08-31T05:00:53.595Z"
+    },
+    {
+      "from": "consumer",
+      "message": "oke",
+      "at": "2026-08-31T05:01:00.236Z"
+    }
+  ]
+}
