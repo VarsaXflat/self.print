@@ -1,4 +1,3 @@
-import path from "path";
 import { timingSafeEqual } from "crypto";
 import { getSupabase } from "@/lib/supabase-server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -64,8 +63,3 @@ export async function verifyAgentRequest(req: Request): Promise<AgentAuthResult>
 
   return { ok: true, agentId, agent, supabase };
 }
-
-export const jobPath = (id: string) =>
-  path.join(process.cwd(), "data", "jobs", `${id}.json`);
-export const filePath = (filename: string) =>
-  path.join(process.cwd(), "data", "jobs", path.basename(filename));

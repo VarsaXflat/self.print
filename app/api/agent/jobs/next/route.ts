@@ -36,17 +36,36 @@ export async function GET(req: Request) {
       .from("jobs")
       .select("*")
       .eq("status", "queued")
-      .eq("manual_processing", false)
       .order("created_at", { ascending: true })
-      .limit(20);
+      .limit(30);
 
     if (error) throw error;
 
+    const pendingAlerts = (jobs || [])
+      .filter(
+        (x: any) =>
+          (x.paper_alert_pending && !x.paper_verified) ||
+          x.manual_processing === true
+      )
+      .map((x: any) => ({
+        id: x.id,
+        sender_name: x.sender_name || "Konsumen",
+        original_name: x.original_name || x.filename || "Dokumen",
+        media: x.media || "hvs",
+        size: x.size || "A4",
+        laminating: Boolean(x.laminating),
+        manual_processing: Boolean(x.manual_processing),
+      }));
+
     const job =
-      jobs?.find((x: any) => !x.paper_alert_pending || x.paper_verified) || null;
+      jobs?.find(
+        (x: any) =>
+          x.manual_processing === false &&
+          (!x.paper_alert_pending || x.paper_verified)
+      ) || null;
 
     if (!job) {
-      return NextResponse.json({ job: null });
+      return NextResponse.json({ job: null, pendingAlerts });
     }
 
     const { data: claimed, error: claimError } = await supabase
@@ -65,7 +84,7 @@ export async function GET(req: Request) {
     if (claimError) throw claimError;
 
     if (!claimed) {
-      return NextResponse.json({ job: null });
+      return NextResponse.json({ job: null, pendingAlerts });
     }
 
     return NextResponse.json({
@@ -73,6 +92,7 @@ export async function GET(req: Request) {
         ...claimed,
         file_url: `/api/agent/file/${claimed.id}`,
       },
+      pendingAlerts,
     });
   } catch (error) {
     console.error("SUPABASE AGENT NEXT ERROR:", error);

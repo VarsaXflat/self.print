@@ -57,6 +57,8 @@ function isVirtualPrinter(name) {
 
 let lastPrinterCapabilityKey = "";
 let lastSkipReason = "";
+let lastAlertNotifyAt = 0;
+let lastAlertSignature = "";
 let processingJob = false;
 
 const POWERSHELL = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
@@ -437,6 +439,55 @@ async function printDocument(file, job, printerInfo) {
   }
 }
 
+async function notifyWindowsPaperAlert(alerts) {
+  if (!Array.isArray(alerts) || alerts.length === 0) {
+    lastAlertSignature = "";
+    return;
+  }
+
+  const sig = alerts.map((a) => a.id).sort().join(",");
+  const now = Date.now();
+  // Bunyi + popup langsung saat ada alert baru, lalu ulangi tiap 20 detik selama belum diverifikasi
+  if (sig === lastAlertSignature && now - lastAlertNotifyAt < 20000) {
+    return;
+  }
+
+  lastAlertSignature = sig;
+  lastAlertNotifyAt = now;
+
+  const first = alerts[0];
+  const reason = first.manual_processing
+    ? `Ukuran Custom (Proses Manual)`
+    : `${first.media}${first.laminating ? " + Laminating" : ""} (${first.size})`;
+  const title = `SELF PRINTV: ${alerts.length} Pesanan Perlu Verifikasi!`;
+  const body = `${first.sender_name} - ${reason} - ${first.original_name}. Buka Dashboard Admin/Stand untuk verifikasi.`;
+
+  console.log("========================================");
+  console.log("[ALARM VERIFIKASI]", title);
+  console.log("Detail:", body);
+  console.log("========================================");
+
+  const safeTitle = title.replace(/'/g, "''");
+  const safeBody = body.replace(/'/g, "''");
+
+  try {
+    await powershell(
+      `[console]::beep(950,250); Start-Sleep -Milliseconds 120; [console]::beep(1150,250); ` +
+        `Add-Type -AssemblyName System.Windows.Forms; ` +
+        `$n = New-Object System.Windows.Forms.NotifyIcon; ` +
+        `$n.Icon = [System.Drawing.SystemIcons]::Warning; ` +
+        `$n.BalloonTipIcon = 'Warning'; ` +
+        `$n.BalloonTipTitle = '${safeTitle}'; ` +
+        `$n.BalloonTipText = '${safeBody}'; ` +
+        `$n.Visible = $true; ` +
+        `$n.ShowBalloonTip(8000); ` +
+        `Start-Sleep -Seconds 2; $n.Dispose()`
+    );
+  } catch (err) {
+    console.error("Windows alert sound/toast error:", err?.message || err);
+  }
+}
+
 async function processJob() {
   if (processingJob) return;
   processingJob = true;
@@ -455,6 +506,9 @@ async function processJob() {
     lastSkipReason = "";
 
     const result = await api(SERVER + "/api/agent/jobs/next");
+    if (Array.isArray(result.pendingAlerts)) {
+      notifyWindowsPaperAlert(result.pendingAlerts).catch(() => {});
+    }
     if (result.paused) {
       if (lastSkipReason !== "PAUSED_BY_ADMIN") {
         lastSkipReason = "PAUSED_BY_ADMIN";

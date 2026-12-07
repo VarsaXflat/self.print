@@ -118,6 +118,7 @@ export function PrintStudio() {
     React.useState(false);
   const [submitting, setSubmitting] =
     React.useState(false);
+  const defaultsAppliedRef = React.useRef(false);
 
   React.useEffect(() => {
     try {
@@ -187,6 +188,21 @@ export function PrintStudio() {
         setQueue(active);
         setHistory(terminal);
         setSettings(d);
+
+        if (!defaultsAppliedRef.current) {
+          defaultsAppliedRef.current = true;
+          if (d.defaultPaper && ["A4", "F4"].includes(String(d.defaultPaper))) {
+            setSize(String(d.defaultPaper));
+          }
+          if (
+            d.defaultMedia &&
+            ["hvs", "matte", "premium_glossy", "photo_glossy"].includes(
+              String(d.defaultMedia)
+            )
+          ) {
+            setMedia(String(d.defaultMedia));
+          }
+        }
 
         if (job?.id) {
           const latest = allJobs.find(
@@ -997,11 +1013,11 @@ const sync = async () => {
                       className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm"
                     >
                       <option value="hvs">
-                        Plain paper
+                        Plain Paper (HVS)
                       </option>
 
                       <option value="matte">
-                        Matte paper
+                        Matte Paper
                       </option>
 
                       <option value="premium_glossy">

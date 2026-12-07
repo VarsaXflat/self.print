@@ -614,6 +614,33 @@ export async function POST(req: Request) {
       );
     }
 
+    // Opsional: kirim notifikasi Telegram ke HP operator jika TELEGRAM_BOT_TOKEN & TELEGRAM_CHAT_ID diatur
+    if (job.paper_alert_pending || job.manual_processing) {
+      const tgToken = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
+      const tgChatId = (process.env.TELEGRAM_CHAT_ID || "").trim();
+      if (tgToken && tgChatId) {
+        const tgText = [
+          "⚠️ *SELF PRINTV — PERLU VERIFIKASI KERTAS / MANUAL*",
+          `Pengirim: ${senderName}${senderPhone ? ` (${senderPhone})` : ""}`,
+          `File: ${originalName}`,
+          `Media: ${media} · Ukuran: ${size}${laminating ? " · Laminating" : ""}`,
+          customSize ? `Catatan Custom: ${note}` : "",
+          "Silakan buka Dashboard Admin/Stand untuk verifikasi.",
+        ]
+          .filter(Boolean)
+          .join("\n");
+        fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: tgChatId,
+            text: tgText,
+            parse_mode: "Markdown",
+          }),
+        }).catch(() => {});
+      }
+    }
+
     return NextResponse.json({
       ...data,
       maintenance: false,

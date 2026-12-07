@@ -36,6 +36,7 @@ export async function POST(req: Request) {
       defaultMedia: String(data.default_media || "hvs"),
       prices: data.prices || {
         hvs: 500,
+        color: 1000,
         matte: 1000,
         other: 1000,
       },

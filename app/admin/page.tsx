@@ -8,11 +8,17 @@ const money = (n: number) =>
 
 const mediaLabel = (m: any) =>
   ({
-    hvs: "Plain paper",
-    matte: "Matte paper",
+    hvs: "Plain Paper (HVS)",
+    matte: "Matte Paper",
     premium_glossy: "Premium Glossy",
     photo_glossy: "Photo Paper Glossy",
   }[m] || m || "-");
+
+const colorLabel = (c: any) =>
+  c === "color" ? "Warna" : c === "bw" ? "Hitam Putih" : c || "-";
+
+const orientationLabel = (o: any) =>
+  o === "landscape" ? "Landscape (Mendatar)" : "Portrait (Tegak)";
 
 export default function AdminPage() {
   const [pin, setPin] = useState("");
@@ -305,6 +311,9 @@ export default function AdminPage() {
 
   useEffect(() => {
     if (!alertJobs.length) {
+      if (typeof document !== "undefined") {
+        document.title = "SELF-PRINTVD Admin";
+      }
       if (audio.current && audio.current.interval) {
         clearInterval(audio.current.interval);
         audio.current.interval = null;
@@ -312,6 +321,24 @@ export default function AdminPage() {
 
       return;
     }
+
+    if (typeof document !== "undefined") {
+      document.title = `⚠️ (${alertJobs.length}) GANTI KERTAS! - SELF-PRINTVD`;
+    }
+
+    try {
+      if (typeof window !== "undefined" && "Notification" in window) {
+        if (Notification.permission === "default") {
+          Notification.requestPermission().catch(() => {});
+        } else if (Notification.permission === "granted") {
+          const first = alertJobs[0];
+          new Notification(`⚠️ ${alertJobs.length} Pesanan Perlu Ganti Kertas`, {
+            body: `${first.sender_name || "Konsumen"} · ${mediaLabel(first.media)} · ${first.size} · ${first.original_name}`,
+            tag: "self-printv-paper-alert",
+          });
+        }
+      }
+    } catch {}
 
     const beep = () => {
       try {
@@ -1310,11 +1337,19 @@ export default function AdminPage() {
                 }
               >
                 <option value="hvs">
-                  HVS
+                  Plain Paper (HVS)
                 </option>
 
-                <option value="other">
-                  Kertas lain
+                <option value="matte">
+                  Matte Paper
+                </option>
+
+                <option value="premium_glossy">
+                  Premium Glossy
+                </option>
+
+                <option value="photo_glossy">
+                  Photo Paper Glossy
                 </option>
               </select>
             </label>
@@ -1875,9 +1910,16 @@ export default function AdminPage() {
                   </span>
 
                   <span>
+                    Orientasi:{" "}
+                    <b>
+                      {orientationLabel(j.orientation)}
+                    </b>
+                  </span>
+
+                  <span>
                     Warna:{" "}
                     <b>
-                      {j.color || "-"}
+                      {colorLabel(j.color)}
                     </b>
                   </span>
 
