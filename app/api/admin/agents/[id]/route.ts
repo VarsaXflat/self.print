@@ -68,7 +68,9 @@ export async function PATCH(
           ...(newPairingCode
             ? {
                 pairing_code: newPairingCode,
-                pairing_expires_at: null,
+                pin_hash: null,
+                pin_salt: null,
+                activated_at: null,
               }
             : {}),
         },
@@ -80,7 +82,6 @@ export async function PATCH(
       id,
       enabled: nextReg[id]?.enabled !== false,
       pairing_code: newPairingCode,
-      pairing_expires_at: null,
     });
   } catch (error) {
     console.error("ADMIN AGENT PATCH ERROR:", error);

@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { adminOk } from "../_util";
+import { operatorOrAdminOk } from "../_util";
 import { getSupabase } from "@/lib/supabase-server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export async function GET(req: Request) {
-  if (!(await adminOk(req))) {
+  if (!(await operatorOrAdminOk(req)).ok) {
     return NextResponse.json(
       { error: "Unauthorized" },
       { status: 401 }

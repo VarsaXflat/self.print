@@ -77,8 +77,8 @@ export async function GET(req: Request) {
         last_seen: a.last_seen || null,
         created_at: a.created_at || null,
         enabled: entry ? entry.enabled !== false : true,
+        activated: Boolean(entry?.pin_hash),
         pairing_code: hasValidPairing ? entry.pairing_code : null,
-        pairing_expires_at: null,
         stats: jobMap[a.id] || {
           total: 0,
           completed: 0,
@@ -148,7 +148,9 @@ export async function POST(req: Request) {
       [id]: {
         enabled: true,
         pairing_code: pairingCode,
-        pairing_expires_at: null,
+        pin_hash: null,
+        pin_salt: null,
+        activated_at: null,
       },
     }));
 
@@ -156,8 +158,8 @@ export async function POST(req: Request) {
       agent: {
         ...data,
         enabled: true,
+        activated: false,
         pairing_code: pairingCode,
-        pairing_expires_at: null,
         stats: { total: 0, completed: 0, active: 0, failed: 0, lastJob: null },
       },
     });

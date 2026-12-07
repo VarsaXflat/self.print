@@ -41,7 +41,7 @@ export async function POST(req: Request) {
       return NextResponse.json(
         {
           error:
-            "Kode pairing tidak valid atau sudah pernah digunakan (1x pakai). Minta kode baru dari Server Utama.",
+            "Kode pairing tidak valid atau sudah pernah dipakai. Minta kode baru dari Server Utama.",
         },
         { status: 401 }
       );

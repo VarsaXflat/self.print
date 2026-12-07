@@ -16,8 +16,14 @@ const mediaLabel = (m: any) =>
 
 export default function AdminPage() {
   const [pin, setPin] = useState("");
-  const [loginMode, setLoginMode] = useState<"master" | "agent">("master");
+  const [role, setRole] = useState<"master" | "stand">("master");
+  const [standId, setStandId] = useState("");
+  const [standPin, setStandPin] = useState("");
+  const [standInfo, setStandInfo] = useState<any>(null);
+  const [loginMode, setLoginMode] = useState<"master" | "stand_login" | "stand_activate">("master");
   const [pairCodeInput, setPairCodeInput] = useState("");
+  const [newStandPin, setNewStandPin] = useState("");
+  const [confirmStandPin, setConfirmStandPin] = useState("");
   const [pairingBusy, setPairingBusy] = useState(false);
   const [ok, setOk] = useState(false);
   const [message, setMessage] = useState("");
@@ -63,6 +69,21 @@ export default function AdminPage() {
   const [audioOn, setAudioOn] = useState(false);
   const audio = useRef<any>(null);
 
+  const getAuthHeaders = (): Record<string, string> =>
+    role === "master"
+      ? { "x-admin-pin": pin }
+      : { "x-stand-id": standId, "x-stand-pin": standPin };
+
+  const logout = () => {
+    setOk(false);
+    setChatJob("");
+    setChat([]);
+    setStandInfo(null);
+    setJobs([]);
+    setAgents([]);
+    setMessage("");
+  };
+
   const login = async () => {
     setMessage("");
 
@@ -74,21 +95,99 @@ export default function AdminPage() {
     });
 
     if (r.ok) {
+      setRole("master");
       setOk(true);
       setAudioOn(true);
       return;
     }
 
     setOk(false);
-    setMessage("PIN administrator salah.");
+    setMessage("PIN administrator Server Utama salah.");
+  };
+
+  const loginStand = async () => {
+    setMessage("");
+    const id = standId.trim().toUpperCase();
+    const pwd = standPin.trim();
+    if (!id || !pwd) {
+      setMessage("Isi ID Stand dan PIN / Password stand.");
+      return;
+    }
+    setPairingBusy(true);
+    try {
+      const r = await fetch("/api/stand/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentId: id, password: pwd }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMessage(d.error || "Login stand gagal.");
+        return;
+      }
+      setStandId(d.agentId);
+      setStandPin(pwd);
+      setRole("stand");
+      setOk(true);
+      setAudioOn(true);
+    } catch {
+      setMessage("Gagal menghubungi server.");
+    } finally {
+      setPairingBusy(false);
+    }
+  };
+
+  const activateStand = async () => {
+    setMessage("");
+    const code = pairCodeInput.trim().toUpperCase();
+    const pwd = newStandPin.trim();
+    const confirmPwd = confirmStandPin.trim();
+    if (!code) {
+      setMessage("Masukkan kode unik dari Server Utama.");
+      return;
+    }
+    if (pwd.length < 6) {
+      setMessage("PIN / Password baru minimal 6 karakter.");
+      return;
+    }
+    if (pwd !== confirmPwd) {
+      setMessage("Konfirmasi PIN / Password tidak sama.");
+      return;
+    }
+    setPairingBusy(true);
+    try {
+      const r = await fetch("/api/stand/activate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, password: pwd }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMessage(d.error || "Aktivasi stand gagal.");
+        return;
+      }
+      setStandId(d.agentId);
+      setStandPin(pwd);
+      setPairCodeInput("");
+      setNewStandPin("");
+      setConfirmStandPin("");
+      setRole("stand");
+      setOk(true);
+      setAudioOn(true);
+      setMessage(
+        `Stand ${d.agentName} (${d.agentId}) aktif! Simpan ID Stand "${d.agentId}" dan PIN Anda untuk login berikutnya. Klik "Download Setup Laptop Stand" di bawah untuk memasang Print Agent.`
+      );
+    } catch {
+      setMessage("Gagal mengaktifkan stand.");
+    } finally {
+      setPairingBusy(false);
+    }
   };
 
   const load = async () => {
     if (!ok) return;
 
-    const h = {
-      "x-admin-pin": pin,
-    };
+    const h = getAuthHeaders();
 
     try {
       const r = await fetch("/api/admin/jobs", {
@@ -96,9 +195,31 @@ export default function AdminPage() {
         cache: "no-store",
       });
 
+      if (r.status === 401 || r.status === 403) {
+        setOk(false);
+        setMessage("Sesi berakhir atau akses stand telah dicabut oleh Server Utama.");
+        return;
+      }
+
       if (r.ok) {
         const data = await r.json();
         setJobs(Array.isArray(data) ? data : []);
+      }
+
+      if (role === "stand") {
+        const me = await fetch("/api/stand/me", {
+          headers: h,
+          cache: "no-store",
+        });
+        if (me.status === 401 || me.status === 403) {
+          setOk(false);
+          setMessage("Akses stand ini telah dicabut atau direset oleh Server Utama.");
+          return;
+        }
+        if (me.ok) {
+          setStandInfo(await me.json());
+        }
+        return;
       }
 
       const s = await fetch("/api/admin/settings", {
@@ -157,11 +278,11 @@ export default function AdminPage() {
     if (ok) {
       load();
 
-      const t = setInterval(load, 2000);
+      const t = setInterval(load, 2500);
 
       return () => clearInterval(t);
     }
-  }, [ok]);
+  }, [ok, role, standId, standPin, pin]);
 
   const alertJobs = useMemo(
     () =>
@@ -252,9 +373,7 @@ export default function AdminPage() {
       const r = await fetch(
         `/api/chat?job=${chatJob}`,
         {
-          headers: {
-            "x-admin-pin": pin,
-          },
+          headers: getAuthHeaders(),
           cache: "no-store",
         }
       );
@@ -271,7 +390,7 @@ export default function AdminPage() {
     const t = setInterval(p, 1500);
 
     return () => clearInterval(t);
-  }, [chatJob, pin]);
+  }, [chatJob, pin, role, standId, standPin]);
 
   async function save(body: any) {
     try {
@@ -336,9 +455,7 @@ export default function AdminPage() {
     try {
       const r = await fetch(`/api/admin/jobs/${id}/verify`, {
         method: "POST",
-        headers: {
-          "x-admin-pin": pin,
-        },
+        headers: getAuthHeaders(),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) {
@@ -456,9 +573,7 @@ export default function AdminPage() {
     try {
       const r = await fetch(`/api/admin/jobs/${id}/cancel`, {
         method: "POST",
-        headers: {
-          "x-admin-pin": pin,
-        },
+        headers: getAuthHeaders(),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) {
@@ -478,7 +593,7 @@ export default function AdminPage() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-pin": pin,
+          ...getAuthHeaders(),
         },
         body: JSON.stringify({ pages }),
       });
@@ -590,7 +705,7 @@ export default function AdminPage() {
       }
       setNewAgentName("");
       setMessage(
-        `Agent "${name}" dibuat! Kode Pairing Unik (berlaku 1x pakai, tanpa batas waktu): ${d.agent?.pairing_code}`
+        `Agent "${name}" (${d.agent?.id}) dibuat! Kode Unik 1x pakai (tanpa batas waktu): ${d.agent?.pairing_code}`
       );
       await load();
     } catch {
@@ -653,7 +768,7 @@ export default function AdminPage() {
         return;
       }
       setMessage(
-        `Kode Pairing baru untuk ${agentId} (berlaku 1x pakai, tanpa batas waktu): ${d.pairing_code}`
+        `Kode Unik baru untuk ${agentId} (1x pakai, PIN & API Key lama direset): ${d.pairing_code}`
       );
       await load();
     } catch {
@@ -695,11 +810,10 @@ export default function AdminPage() {
     setDownloadingBundle(true);
     setMessage("");
     try {
-      const qs = agentId ? `?agentId=${encodeURIComponent(agentId)}` : "";
+      const targetId = role === "stand" ? standId : agentId;
+      const qs = targetId ? `?agentId=${encodeURIComponent(targetId)}` : "";
       const r = await fetch(`/api/admin/agent-bundle${qs}`, {
-        headers: {
-          "x-admin-pin": pin,
-        },
+        headers: getAuthHeaders(),
         cache: "no-store",
       });
       if (!r.ok) {
@@ -735,9 +849,7 @@ export default function AdminPage() {
       const r = await fetch(
         `/api/admin/jobs/${id}/file`,
         {
-          headers: {
-            "x-admin-pin": pin,
-          },
+          headers: getAuthHeaders(),
           cache: "no-store",
         }
       );
@@ -776,7 +888,7 @@ export default function AdminPage() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-pin": pin,
+          ...getAuthHeaders(),
         },
         body: JSON.stringify({ action }),
       });
@@ -813,7 +925,7 @@ export default function AdminPage() {
       headers: {
         "Content-Type":
           "application/json",
-        "x-admin-pin": pin,
+        ...getAuthHeaders(),
       },
       body: JSON.stringify({
         job: chatJob,
@@ -851,11 +963,11 @@ export default function AdminPage() {
 
           <h1>Print Stand Admin</h1>
 
-          <div style={{ display: "flex", gap: 8, margin: "12px 0 16px" }}>
+          <div style={{ display: "flex", gap: 6, margin: "12px 0 16px", flexWrap: "wrap" }}>
             <button
               type="button"
               className={loginMode === "master" ? "" : "secondary"}
-              style={{ flex: 1 }}
+              style={{ flex: 1, minWidth: 110 }}
               onClick={() => {
                 setLoginMode("master");
                 setMessage("");
@@ -865,14 +977,25 @@ export default function AdminPage() {
             </button>
             <button
               type="button"
-              className={loginMode === "agent" ? "" : "secondary"}
-              style={{ flex: 1 }}
+              className={loginMode === "stand_login" ? "" : "secondary"}
+              style={{ flex: 1, minWidth: 110 }}
               onClick={() => {
-                setLoginMode("agent");
+                setLoginMode("stand_login");
                 setMessage("");
               }}
             >
-              Laptop Agent (Pairing)
+              Login Stand
+            </button>
+            <button
+              type="button"
+              className={loginMode === "stand_activate" ? "" : "secondary"}
+              style={{ flex: 1, minWidth: 120 }}
+              onClick={() => {
+                setLoginMode("stand_activate");
+                setMessage("");
+              }}
+            >
+              Aktivasi Stand Baru
             </button>
           </div>
 
@@ -880,12 +1003,12 @@ export default function AdminPage() {
             <>
               <p>
                 Masuk ke <b>Server Utama</b> menggunakan PIN administrator untuk mengelola
-                antrean, tarif, maintenance, dan semua laptop Print Agent.
+                antrean, tarif, maintenance, dan kontrol penuh semua laptop Stand.
               </p>
 
               <input
                 type="password"
-                placeholder="PIN Administrator"
+                placeholder="PIN Administrator Server Utama"
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}
                 onKeyDown={(e) => {
@@ -897,33 +1020,80 @@ export default function AdminPage() {
                 MASUK SERVER UTAMA
               </button>
             </>
-          ) : (
+          ) : loginMode === "stand_login" ? (
             <>
               <p>
-                Khusus <b>Laptop Pengguna (Print Agent)</b>. Masukkan{" "}
-                <b>Kode Pairing Unik</b> yang dibuat dari Server Utama untuk
-                mengunduh installer otomatis khusus laptop ini (tanpa perlu PIN Admin).
+                Masuk ke <b>Dashboard Stand</b> menggunakan ID Stand &amp; PIN/Password
+                yang sudah Anda buat saat aktivasi.
               </p>
 
               <input
                 type="text"
-                placeholder="Contoh: SPV-7K9M2X"
-                value={pairCodeInput}
-                onChange={(e) => setPairCodeInput(e.target.value.toUpperCase())}
+                placeholder="ID Stand (contoh: AGENT-1A2B3C)"
+                value={standId}
+                onChange={(e) => setStandId(e.target.value.toUpperCase())}
+              />
+
+              <input
+                type="password"
+                placeholder="PIN / Password Stand"
+                value={standPin}
+                onChange={(e) => setStandPin(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") pairWithCode();
+                  if (e.key === "Enter") loginStand();
                 }}
               />
 
               <button
                 type="button"
                 disabled={pairingBusy}
-                onClick={pairWithCode}
+                onClick={loginStand}
+                style={{ marginTop: 10, width: "100%" }}
+              >
+                {pairingBusy ? "Memeriksa..." : "MASUK DASHBOARD STAND"}
+              </button>
+            </>
+          ) : (
+            <>
+              <p>
+                <b>Aktivasi pertama kali untuk Laptop Stand.</b> Masukkan{" "}
+                <b>Kode Unik</b> (1× pakai) dari Server Utama, lalu buat{" "}
+                <b>PIN / Password sendiri</b> untuk login selanjutnya.
+              </p>
+
+              <input
+                type="text"
+                placeholder="Kode Unik dari Server Utama (contoh: SPV-7K9M2X)"
+                value={pairCodeInput}
+                onChange={(e) => setPairCodeInput(e.target.value.toUpperCase())}
+              />
+
+              <input
+                type="password"
+                placeholder="Buat PIN / Password Stand (min. 6 karakter)"
+                value={newStandPin}
+                onChange={(e) => setNewStandPin(e.target.value)}
+              />
+
+              <input
+                type="password"
+                placeholder="Ulangi PIN / Password Stand"
+                value={confirmStandPin}
+                onChange={(e) => setConfirmStandPin(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") activateStand();
+                }}
+              />
+
+              <button
+                type="button"
+                disabled={pairingBusy}
+                onClick={activateStand}
                 style={{ marginTop: 10, width: "100%" }}
               >
                 {pairingBusy
-                  ? "Memverifikasi & menyiapkan installer..."
-                  : "HUBUNGKAN & DOWNLOAD SETUP AGENT (.ZIP)"}
+                  ? "Mengaktifkan stand..."
+                  : "AKTIFKAN STAND & MASUK DASHBOARD"}
               </button>
             </>
           )}
@@ -942,10 +1112,14 @@ export default function AdminPage() {
       <section className="admin-card wide">
         <div className="header">
           <div>
-            <small>PRINT STAND</small>
+            <small>
+              {role === "master"
+                ? "SERVER UTAMA (MASTER ADMIN)"
+                : `SERVER STAND · ${standInfo?.name || standId} (${standId})`}
+            </small>
 
             <h1>
-              Dashboard Admin
+              {role === "master" ? "Dashboard Server Utama" : "Dashboard Operator Stand"}
               {totalUnread > 0 && (
                 <span
                   style={{
@@ -988,6 +1162,9 @@ export default function AdminPage() {
             <ThemeToggle />
             <button onClick={load}>
               Refresh
+            </button>
+            <button className="secondary" onClick={logout}>
+              Keluar
             </button>
           </div>
         </div>
@@ -1064,12 +1241,53 @@ export default function AdminPage() {
           <div>
             <small>PRINTER</small>
             <strong>
-              {printer.name ||
-                "Windows default"}
+              {role === "stand"
+                ? standInfo?.printer_name || "Belum terhubung"
+                : printer.name || "Windows default"}
             </strong>
           </div>
         </div>
 
+        {role === "stand" && (
+          <div className="settings-panel">
+            <h2>Status &amp; Setup Laptop Stand Ini</h2>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontSize: 13, marginBottom: 12 }}>
+              <span>
+                ID Stand: <b style={{ fontFamily: "monospace" }}>{standId}</b>
+              </span>
+              <span>
+                Koneksi Agent:{" "}
+                <b style={{ color: standInfo?.online ? "#16a34a" : "#dc2626" }}>
+                  {standInfo?.online ? "ONLINE" : "OFFLINE"}
+                </b>
+              </span>
+              <span>
+                Izin Cetak (Server Utama):{" "}
+                <b style={{ color: standInfo?.enabled && standInfo?.globalEnabled ? "#16a34a" : "#dc2626" }}>
+                  {standInfo?.enabled && standInfo?.globalEnabled ? "AKTIF" : "DIJEDA SERVER UTAMA"}
+                </b>
+              </span>
+              <span>
+                Selesai dicetak: <b>{standInfo?.stats?.completed || 0}</b>
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={downloadingBundle}
+              onClick={() => downloadAgentInstaller(standId)}
+            >
+              {downloadingBundle
+                ? "Menyiapkan paket..."
+                : "Download 1-Klik Setup Laptop Stand Ini (.zip)"}
+            </button>
+            <p className="muted" style={{ marginTop: 10, marginBottom: 0, fontSize: 12 }}>
+              Ekstrak file ZIP di laptop ini lalu klik 2× <b>1-INSTALL-OTOMATIS.bat</b>. Pengaturan tarif,
+              pengumuman, maintenance, dan manajemen stand lain dikelola terpusat dari Server Utama.
+            </p>
+          </div>
+        )}
+
+        {role === "master" && (
         <div className="settings-panel">
           <h2>
             Pengaturan sistem
@@ -1372,6 +1590,10 @@ export default function AdminPage() {
                               </b>
                             </span>
                             <span>
+                              Aktivasi:{" "}
+                              <b>{ag.activated ? "Sudah set PIN" : "Menunggu aktivasi"}</b>
+                            </span>
+                            <span>
                               Printer: <b>{ag.printer_name || "Belum terhubung"}</b>
                             </span>
                             {ag.last_seen && (
@@ -1402,7 +1624,7 @@ export default function AdminPage() {
                                 fontSize: 12,
                               }}
                             >
-                              Kode Pairing Unik (1x pakai, langsung hangus setelah dipakai):{" "}
+                              Kode Unik (1× pakai, tanpa batas waktu):{" "}
                               <b style={{ fontFamily: "monospace", fontSize: 13 }}>{ag.pairing_code}</b>
                             </div>
                           )}
@@ -1507,7 +1729,9 @@ export default function AdminPage() {
             </button>
           </div>
         </div>
+        )}
 
+        {role === "master" && (
         <div className="queue-actions">
           <span
             style={{
@@ -1540,6 +1764,7 @@ export default function AdminPage() {
             Hanya hapus yang selesai
           </button>
         </div>
+        )}
 
         <div className="jobs">
           <h2>

@@ -1,4 +1,10 @@
 import { timingSafeEqual } from "crypto";
+import { getSupabase } from "@/lib/supabase-server";
+import {
+  getAgentRegistry,
+  loadSettingsPrinter,
+  verifyStandPin,
+} from "@/lib/agent-registry";
 
 function safeEqual(a: string, b: string): boolean {
   const bufA = Buffer.from(a);
@@ -7,6 +13,9 @@ function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(bufA, bufB);
 }
 
+/**
+ * Hanya Server Utama (Master Admin) dengan ADMIN_PIN.
+ */
 export async function adminOk(req: Request): Promise<boolean> {
   const envPin = (process.env.ADMIN_PIN || "").trim();
   if (!envPin) {
@@ -20,4 +29,57 @@ export async function adminOk(req: Request): Promise<boolean> {
   }
 
   return safeEqual(header, envPin);
+}
+
+export type OperatorAuth = {
+  ok: boolean;
+  role?: "master" | "stand";
+  agentId?: string;
+  agentName?: string;
+};
+
+/**
+ * Mengizinkan Server Utama (x-admin-pin) ATAU Operator Stand (x-stand-id + x-stand-pin).
+ */
+export async function operatorOrAdminOk(req: Request): Promise<OperatorAuth> {
+  if (await adminOk(req)) {
+    return { ok: true, role: "master" };
+  }
+
+  const standId = (req.headers.get("x-stand-id") || "").trim().toUpperCase();
+  const standPin = (req.headers.get("x-stand-pin") || "").trim();
+  if (!standId || !standPin) {
+    return { ok: false };
+  }
+
+  try {
+    const [printerObj, agentRes] = await Promise.all([
+      loadSettingsPrinter(),
+      getSupabase()
+        .from("agents")
+        .select("id, name")
+        .eq("id", standId)
+        .maybeSingle(),
+    ]);
+
+    if (agentRes.error || !agentRes.data) {
+      return { ok: false };
+    }
+
+    const reg = getAgentRegistry(printerObj);
+    const entry = reg[standId];
+    if (!entry || !verifyStandPin(standPin, entry.pin_hash, entry.pin_salt)) {
+      return { ok: false };
+    }
+
+    return {
+      ok: true,
+      role: "stand",
+      agentId: agentRes.data.id,
+      agentName: agentRes.data.name || agentRes.data.id,
+    };
+  } catch (err) {
+    console.error("STAND AUTH ERROR:", err);
+    return { ok: false };
+  }
 }

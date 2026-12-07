@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { adminOk } from "../_util";
+import { operatorOrAdminOk } from "../_util";
 import { getSupabase } from "@/lib/supabase-server";
 import { buildAgentZipBuffer, getServerOrigin } from "@/lib/agent-bundle";
 
@@ -8,13 +8,17 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export async function GET(req: Request) {
-  if (!(await adminOk(req))) {
+  const auth = await operatorOrAdminOk(req);
+  if (!auth.ok) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   try {
     const url = new URL(req.url);
-    const requestedId = (url.searchParams.get("agentId") || "").trim();
+    const requestedId =
+      auth.role === "stand"
+        ? auth.agentId || ""
+        : (url.searchParams.get("agentId") || "").trim();
 
     let agentId = "STAND-01";
     let agentName = "Stand 01";

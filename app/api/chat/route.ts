@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { adminOk } from "../admin/_util";
+import { operatorOrAdminOk } from "../admin/_util";
 import { getSupabase } from "@/lib/supabase-server";
 
 export const dynamic = "force-dynamic";
@@ -88,7 +88,7 @@ async function authorize(
   deviceToken: string
 ) {
   const isAdmin =
-    await adminOk(req);
+    (await operatorOrAdminOk(req)).ok;
 
   const job = await getJob(id);
 

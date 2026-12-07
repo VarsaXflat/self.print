@@ -1,10 +1,12 @@
-import { randomBytes } from "crypto";
+import { randomBytes, scryptSync, timingSafeEqual } from "crypto";
 import { getSupabase } from "@/lib/supabase-server";
 
 export type AgentRegistryEntry = {
   enabled: boolean;
   pairing_code?: string | null;
-  pairing_expires_at?: string | null;
+  pin_hash?: string | null;
+  pin_salt?: string | null;
+  activated_at?: string | null;
 };
 
 export type AgentRegistryMap = Record<string, AgentRegistryEntry>;
@@ -28,6 +30,28 @@ export function generateAgentApiKey(): string {
   return randomBytes(24).toString("hex");
 }
 
+export function hashStandPin(pin: string): { hash: string; salt: string } {
+  const salt = randomBytes(16).toString("hex");
+  const hash = scryptSync(pin, salt, 32).toString("hex");
+  return { hash, salt };
+}
+
+export function verifyStandPin(
+  pin: string,
+  hash?: string | null,
+  salt?: string | null
+): boolean {
+  if (!pin || !hash || !salt) return false;
+  try {
+    const derived = scryptSync(pin, salt, 32);
+    const expected = Buffer.from(hash, "hex");
+    if (derived.length !== expected.length) return false;
+    return timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
 export async function loadSettingsPrinter(): Promise<Record<string, any>> {
   const supabase = getSupabase();
   const { data, error } = await supabase
@@ -37,7 +61,9 @@ export async function loadSettingsPrinter(): Promise<Record<string, any>> {
     .maybeSingle();
 
   if (error) throw error;
-  return (data?.printer && typeof data.printer === "object" ? data.printer : {}) as Record<string, any>;
+  return (
+    data?.printer && typeof data.printer === "object" ? data.printer : {}
+  ) as Record<string, any>;
 }
 
 export function getAgentRegistry(printerObj: Record<string, any>): AgentRegistryMap {
@@ -46,7 +72,10 @@ export function getAgentRegistry(printerObj: Record<string, any>): AgentRegistry
   return { ...raw };
 }
 
-export function isAgentEnabled(printerObj: Record<string, any>, agentId: string): boolean {
+export function isAgentEnabled(
+  printerObj: Record<string, any>,
+  agentId: string
+): boolean {
   if (printerObj?.agentEnabled === false) return false;
   const reg = getAgentRegistry(printerObj);
   if (reg[agentId] && reg[agentId].enabled === false) return false;
@@ -54,7 +83,10 @@ export function isAgentEnabled(printerObj: Record<string, any>, agentId: string)
 }
 
 export async function saveAgentRegistry(
-  updater: (reg: AgentRegistryMap, printerObj: Record<string, any>) => AgentRegistryMap
+  updater: (
+    reg: AgentRegistryMap,
+    printerObj: Record<string, any>
+  ) => AgentRegistryMap
 ): Promise<AgentRegistryMap> {
   const supabase = getSupabase();
   const printerObj = await loadSettingsPrinter();

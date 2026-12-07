@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { adminOk } from "../../../_util";
+import { operatorOrAdminOk } from "../../../_util";
 import { getSupabase } from "@/lib/supabase-server";
 
 export async function GET(
   req: Request,
   { params }: { params: { id: string } }
 ) {
-  if (!(await adminOk(req))) {
+  if (!(await operatorOrAdminOk(req)).ok) {
     return NextResponse.json(
       { error: "Unauthorized" },
       { status: 401 }
