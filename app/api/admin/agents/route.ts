@@ -78,6 +78,7 @@ export async function GET(req: Request) {
         last_seen: a.last_seen || null,
         created_at: a.created_at || null,
         enabled: entry ? entry.enabled !== false : true,
+        stand_open: entry ? entry.stand_open !== false : true,
         stand_active: entry ? entry.stand_active !== false : true,
         activated: Boolean(entry?.pin_hash),
         pairing_code: hasValidPairing ? entry.pairing_code : null,

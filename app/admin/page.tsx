@@ -2276,8 +2276,14 @@ export default function AdminPage() {
                               </b>
                             </span>
                             <span>
-                              Saklar Stand:{" "}
-                              <b style={{ color: ag.stand_active !== false ? "#16a34a" : "#d97706" }}>
+                              Stand:{" "}
+                              <b style={{ color: ag.stand_open !== false ? "#0284c7" : "#64748b" }}>
+                                {ag.stand_open !== false ? "BUKA" : "TUTUP"}
+                              </b>
+                            </span>
+                            <span>
+                              Printer:{" "}
+                              <b style={{ color: ag.stand_active !== false ? "#16a34a" : "#dc2626" }}>
                                 {ag.stand_active !== false ? "ON" : "OFF"}
                               </b>
                             </span>
