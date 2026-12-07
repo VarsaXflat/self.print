@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { authorized } from "../../../_util";
-import { getSupabase } from "@/lib/supabase-server";
+import { verifyAgentRequest } from "../../../_util";
 
 const labels: Record<string, string> = {
   printing: "Sedang dicetak",
@@ -26,13 +25,6 @@ export async function POST(
   req: Request,
   { params }: { params: { id: string; action: string } }
 ) {
-  if (!authorized(req)) {
-    return NextResponse.json(
-      { error: "Unauthorized" },
-      { status: 401 }
-    );
-  }
-
   if (!labels[params.action]) {
     return NextResponse.json(
       { error: "bad action" },
@@ -40,34 +32,16 @@ export async function POST(
     );
   }
 
-  const agentId =
-    req.headers.get("x-agent-id") ||
-    "STAND-01";
-
   try {
-    const supabase = getSupabase();
-
-    const {
-      data: agent,
-      error: agentError,
-    } = await supabase
-      .from("agents")
-      .select("id, online")
-      .eq("id", agentId)
-      .maybeSingle();
-
-    if (agentError) {
-      throw agentError;
-    }
-
-    if (!agent) {
+    const auth = await verifyAgentRequest(req);
+    if (!auth.ok) {
       return NextResponse.json(
-        {
-          error: "Agent tidak terdaftar.",
-        },
-        { status: 403 }
+        { error: auth.error },
+        { status: auth.status }
       );
     }
+
+    const { supabase, agentId } = auth;
 
     const {
       data: job,

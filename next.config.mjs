@@ -7,6 +7,11 @@ const nextConfig = {
         "./agent/package.json",
         "./agent/package-lock.json",
       ],
+      "/api/agent/pair": [
+        "./agent/agent.js",
+        "./agent/package.json",
+        "./agent/package-lock.json",
+      ],
     },
   },
 };

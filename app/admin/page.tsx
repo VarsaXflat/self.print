@@ -16,9 +16,16 @@ const mediaLabel = (m: any) =>
 
 export default function AdminPage() {
   const [pin, setPin] = useState("");
+  const [loginMode, setLoginMode] = useState<"master" | "agent">("master");
+  const [pairCodeInput, setPairCodeInput] = useState("");
+  const [pairingBusy, setPairingBusy] = useState(false);
   const [ok, setOk] = useState(false);
   const [message, setMessage] = useState("");
   const [jobs, setJobs] = useState<any[]>([]);
+  const [agents, setAgents] = useState<any[]>([]);
+  const [newAgentName, setNewAgentName] = useState("");
+  const [creatingAgent, setCreatingAgent] = useState(false);
+  const [agentBusyId, setAgentBusyId] = useState("");
   const [settings, setSettings] = useState<any>({
     defaultPaper: "A4",
     prices: { hvs: 500, color: 1000, other: 1000 },
@@ -132,6 +139,16 @@ export default function AdminPage() {
 
       if (p.ok) {
         setPrinter(await p.json());
+      }
+
+      const ag = await fetch("/api/admin/agents", {
+        headers: h,
+        cache: "no-store",
+      });
+
+      if (ag.ok) {
+        const agData = await ag.json();
+        setAgents(Array.isArray(agData.agents) ? agData.agents : []);
       }
     } catch {}
   };
@@ -509,11 +526,177 @@ export default function AdminPage() {
     }
   }
 
-  async function downloadAgentInstaller() {
+  async function pairWithCode() {
+    const code = pairCodeInput.trim().toUpperCase();
+    if (!code) {
+      setMessage("Masukkan kode pairing unik dari Server Utama.");
+      return;
+    }
+    setPairingBusy(true);
+    setMessage("");
+    try {
+      const r = await fetch("/api/agent/pair", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        setMessage(d.error || "Kode pairing tidak valid atau kedaluwarsa.");
+        return;
+      }
+      const disp = r.headers.get("Content-Disposition") || "";
+      const m = disp.match(/filename="([^"]+)"/);
+      const fname = m ? m[1] : "SELF-PRINTV-AGENT-SETUP.zip";
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fname;
+      a.click();
+      URL.revokeObjectURL(url);
+      setPairCodeInput("");
+      setMessage(
+        `Berhasil! Paket ${fname} sudah diunduh & kode pairing otomatis dihanguskan. Ekstrak ZIP lalu klik 2x file 1-INSTALL-OTOMATIS.bat.`
+      );
+    } catch {
+      setMessage("Gagal menghubungi server untuk pairing.");
+    } finally {
+      setPairingBusy(false);
+    }
+  }
+
+  async function createNewAgent() {
+    const name = newAgentName.trim();
+    if (!name) {
+      setMessage("Isi nama laptop agent terlebih dahulu.");
+      return;
+    }
+    setCreatingAgent(true);
+    setMessage("");
+    try {
+      const r = await fetch("/api/admin/agents", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-pin": pin,
+        },
+        body: JSON.stringify({ name }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMessage(d.error || "Gagal menambah agent baru.");
+        return;
+      }
+      setNewAgentName("");
+      setMessage(
+        `Agent "${name}" dibuat! Kode Pairing Unik (15 menit, sekali pakai): ${d.agent?.pairing_code}`
+      );
+      await load();
+    } catch {
+      setMessage("Gagal menambah agent baru.");
+    } finally {
+      setCreatingAgent(false);
+    }
+  }
+
+  async function setAgentEnabled(agentId: string, enabled: boolean) {
+    setAgentBusyId(agentId);
+    try {
+      const r = await fetch(`/api/admin/agents/${encodeURIComponent(agentId)}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-pin": pin,
+        },
+        body: JSON.stringify({ enabled }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMessage(d.error || "Gagal mengubah status agent.");
+        return;
+      }
+      setMessage(
+        enabled
+          ? `Agent ${agentId} DIAKTIFKAN.`
+          : `Agent ${agentId} DIJEDA (tidak akan mengambil antrean).`
+      );
+      await load();
+    } catch {
+      setMessage("Gagal mengubah status agent.");
+    } finally {
+      setAgentBusyId("");
+    }
+  }
+
+  async function regenerateAgentCode(agentId: string) {
+    if (
+      !confirm(
+        `Buat kode pairing baru untuk ${agentId}?\n\nAPI Key lama laptop ini akan dirotasi sehingga instalasi lama harus memakai paket baru.`
+      )
+    ) {
+      return;
+    }
+    setAgentBusyId(agentId);
+    try {
+      const r = await fetch(`/api/admin/agents/${encodeURIComponent(agentId)}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-pin": pin,
+        },
+        body: JSON.stringify({ regeneratePairing: true }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMessage(d.error || "Gagal membuat kode pairing baru.");
+        return;
+      }
+      setMessage(
+        `Kode Pairing baru untuk ${agentId} (15 menit, sekali pakai): ${d.pairing_code}`
+      );
+      await load();
+    } catch {
+      setMessage("Gagal membuat kode pairing baru.");
+    } finally {
+      setAgentBusyId("");
+    }
+  }
+
+  async function deleteAgent(agentId: string, agentName: string) {
+    if (
+      !confirm(
+        `Hapus agent "${agentName}" (${agentId})?\n\nLaptop tersebut akan langsung kehilangan akses dan TIDAK BISA mengambil antrean lagi.`
+      )
+    ) {
+      return;
+    }
+    setAgentBusyId(agentId);
+    try {
+      const r = await fetch(`/api/admin/agents/${encodeURIComponent(agentId)}`, {
+        method: "DELETE",
+        headers: { "x-admin-pin": pin },
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMessage(d.error || "Gagal menghapus agent.");
+        return;
+      }
+      setMessage(`Agent "${agentName}" (${agentId}) berhasil dihapus dan aksesnya dicabut.`);
+      await load();
+    } catch {
+      setMessage("Gagal menghapus agent.");
+    } finally {
+      setAgentBusyId("");
+    }
+  }
+
+  async function downloadAgentInstaller(agentId?: string) {
     setDownloadingBundle(true);
     setMessage("");
     try {
-      const r = await fetch("/api/admin/agent-bundle", {
+      const qs = agentId ? `?agentId=${encodeURIComponent(agentId)}` : "";
+      const r = await fetch(`/api/admin/agent-bundle${qs}`, {
         headers: {
           "x-admin-pin": pin,
         },
@@ -524,15 +707,18 @@ export default function AdminPage() {
         setMessage(d.error || "Gagal mengunduh paket setup Print Agent.");
         return;
       }
+      const disp = r.headers.get("Content-Disposition") || "";
+      const m = disp.match(/filename="([^"]+)"/);
+      const fname = m ? m[1] : "SELF-PRINTV-AGENT-SETUP.zip";
       const blob = await r.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "SELF-PRINTV-AGENT-SETUP.zip";
+      a.download = fname;
       a.click();
       URL.revokeObjectURL(url);
       setMessage(
-        "Paket setup berhasil diunduh! Ekstrak di laptop printer lalu klik 2x file 1-INSTALL-OTOMATIS.bat."
+        `Paket ${fname} berhasil diunduh! Ekstrak di laptop printer lalu klik 2x file 1-INSTALL-OTOMATIS.bat.`
       );
     } catch {
       setMessage("Gagal mengunduh paket setup Print Agent.");
@@ -665,29 +851,85 @@ export default function AdminPage() {
 
           <h1>Print Stand Admin</h1>
 
-          <p>
-            Masukkan PIN administrator.
-          </p>
+          <div style={{ display: "flex", gap: 8, margin: "12px 0 16px" }}>
+            <button
+              type="button"
+              className={loginMode === "master" ? "" : "secondary"}
+              style={{ flex: 1 }}
+              onClick={() => {
+                setLoginMode("master");
+                setMessage("");
+              }}
+            >
+              Server Utama
+            </button>
+            <button
+              type="button"
+              className={loginMode === "agent" ? "" : "secondary"}
+              style={{ flex: 1 }}
+              onClick={() => {
+                setLoginMode("agent");
+                setMessage("");
+              }}
+            >
+              Laptop Agent (Pairing)
+            </button>
+          </div>
 
-          <input
-            type="password"
-            placeholder="PIN"
-            value={pin}
-            onChange={(e) =>
-              setPin(e.target.value)
-            }
-            onKeyDown={(e) => {
-              if (e.key === "Enter")
-                login();
-            }}
-          />
+          {loginMode === "master" ? (
+            <>
+              <p>
+                Masuk ke <b>Server Utama</b> menggunakan PIN administrator untuk mengelola
+                antrean, tarif, maintenance, dan semua laptop Print Agent.
+              </p>
 
-          <button onClick={login}>
-            MASUK
-          </button>
+              <input
+                type="password"
+                placeholder="PIN Administrator"
+                value={pin}
+                onChange={(e) => setPin(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") login();
+                }}
+              />
+
+              <button onClick={login} style={{ marginTop: 10, width: "100%" }}>
+                MASUK SERVER UTAMA
+              </button>
+            </>
+          ) : (
+            <>
+              <p>
+                Khusus <b>Laptop Pengguna (Print Agent)</b>. Masukkan{" "}
+                <b>Kode Pairing Unik</b> yang dibuat dari Server Utama untuk
+                mengunduh installer otomatis khusus laptop ini (tanpa perlu PIN Admin).
+              </p>
+
+              <input
+                type="text"
+                placeholder="Contoh: SPV-7K9M2X"
+                value={pairCodeInput}
+                onChange={(e) => setPairCodeInput(e.target.value.toUpperCase())}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") pairWithCode();
+                }}
+              />
+
+              <button
+                type="button"
+                disabled={pairingBusy}
+                onClick={pairWithCode}
+                style={{ marginTop: 10, width: "100%" }}
+              >
+                {pairingBusy
+                  ? "Memverifikasi & menyiapkan installer..."
+                  : "HUBUNGKAN & DOWNLOAD SETUP AGENT (.ZIP)"}
+              </button>
+            </>
+          )}
 
           {message && (
-            <div className="message">
+            <div className="message" style={{ marginTop: 12 }}>
               {message}
             </div>
           )}
@@ -1046,58 +1288,168 @@ export default function AdminPage() {
               background: "var(--background)",
             }}
           >
-            <h3 style={{ margin: "0 0 8px", fontSize: 15, fontWeight: 700 }}>
-              Print Agent & Setup Otomatis Laptop Printer
-            </h3>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>
+                  Manajemen Print Agent (Kontrol Server Utama)
+                </h3>
+                <div style={{ fontSize: 12, color: "var(--muted-foreground)", marginTop: 2 }}>
+                  Setiap laptop agent memiliki ID & API Key unik sendiri. Tambah, jeda, aktifkan, atau hapus kapan saja.
+                </div>
+              </div>
 
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: 13, marginBottom: 12 }}>
-              <span>
-                Koneksi Laptop:{" "}
-                <b style={{ color: printer.agentOnline ? "#16a34a" : "#dc2626" }}>
-                  {printer.agentOnline ? "ONLINE" : "OFFLINE"}
-                </b>
-              </span>
-              <span>
-                Mode Cetak Agent:{" "}
-                <b>{printer.agentEnabled !== false ? "AKTIF" : "DIJEDA"}</b>
-              </span>
-              {printer.lastSeen && (
-                <span style={{ color: "var(--muted-foreground)" }}>
-                  Terakhir aktif: {new Date(printer.lastSeen).toLocaleString("id-ID")}
-                </span>
-              )}
-            </div>
-
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
               <button
                 type="button"
+                className={printer.agentEnabled !== false ? "secondary" : ""}
                 disabled={togglingAgent}
                 onClick={() => toggleAgent(printer.agentEnabled === false)}
               >
                 {togglingAgent
                   ? "Memproses..."
                   : printer.agentEnabled !== false
-                  ? "Jeda Print Agent"
-                  : "Aktifkan Print Agent"}
-              </button>
-
-              <button
-                type="button"
-                className="secondary"
-                disabled={downloadingBundle}
-                onClick={downloadAgentInstaller}
-              >
-                {downloadingBundle
-                  ? "Menyiapkan paket..."
-                  : "Download 1-Klik Setup Laptop Printer (.zip)"}
+                  ? "Jeda Semua Agent (Global)"
+                  : "Aktifkan Semua Agent (Global)"}
               </button>
             </div>
 
-            <p className="muted" style={{ marginTop: 10, marginBottom: 0, fontSize: 12, lineHeight: 1.5 }}>
-              Paket ZIP sudah berisi <b>.env otomatis</b> (URL server & API Key siap pakai) serta{" "}
-              <b>1-INSTALL-OTOMATIS.bat</b> untuk memasang Node.js, dependensi Print Agent, LibreOffice (opsional),
-              shortcut Desktop, dan Auto-Start Windows di laptop yang terhubung ke printer (mis. EPSON L3210).
-            </p>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
+              <input
+                type="text"
+                value={newAgentName}
+                onChange={(e) => setNewAgentName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") createNewAgent();
+                }}
+                placeholder="Nama laptop agent baru (mis. Laptop Kasir 1 - EPSON L3210)"
+                style={{ flex: 1, minWidth: 220, marginTop: 0 }}
+              />
+              <button
+                type="button"
+                disabled={creatingAgent}
+                onClick={createNewAgent}
+              >
+                {creatingAgent ? "Membuat..." : "+ Tambah Agent & Buat Kode Unik"}
+              </button>
+            </div>
+
+            {agents.length === 0 ? (
+              <div className="muted" style={{ fontSize: 13 }}>
+                Belum ada laptop Print Agent yang terdaftar. Tambahkan agent baru di atas.
+              </div>
+            ) : (
+              <div style={{ display: "grid", gap: 10 }}>
+                {agents.map((ag) => {
+                  const busy = agentBusyId === ag.id;
+                  return (
+                    <div
+                      key={ag.id}
+                      style={{
+                        padding: 12,
+                        borderRadius: 10,
+                        border: "1px solid var(--border)",
+                        background: "var(--card)",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 8 }}>
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: 14 }}>
+                            {ag.name}{" "}
+                            <span style={{ fontFamily: "monospace", fontSize: 11, opacity: 0.7 }}>
+                              ({ag.id})
+                            </span>
+                          </div>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 10, fontSize: 12, marginTop: 4 }}>
+                            <span>
+                              Koneksi:{" "}
+                              <b style={{ color: ag.online ? "#16a34a" : "#dc2626" }}>
+                                {ag.online ? "ONLINE" : "OFFLINE"}
+                              </b>
+                            </span>
+                            <span>
+                              Status:{" "}
+                              <b style={{ color: ag.enabled ? "#16a34a" : "#d97706" }}>
+                                {ag.enabled ? "AKTIF" : "DIJEDA"}
+                              </b>
+                            </span>
+                            <span>
+                              Printer: <b>{ag.printer_name || "Belum terhubung"}</b>
+                            </span>
+                            {ag.last_seen && (
+                              <span style={{ color: "var(--muted-foreground)" }}>
+                                Aktif terakhir: {new Date(ag.last_seen).toLocaleString("id-ID")}
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: 12, color: "var(--muted-foreground)", marginTop: 4 }}>
+                            Aktivitas: <b>{ag.stats?.completed || 0}</b> selesai ·{" "}
+                            <b>{ag.stats?.active || 0}</b> diproses ·{" "}
+                            <b>{ag.stats?.failed || 0}</b> gagal
+                            {ag.stats?.lastJob && (
+                              <>
+                                {" "}· Terakhir: <b>{ag.stats.lastJob.original_name}</b> ({ag.stats.lastJob.status})
+                              </>
+                            )}
+                          </div>
+                          {ag.pairing_code && (
+                            <div
+                              style={{
+                                marginTop: 6,
+                                display: "inline-block",
+                                padding: "4px 10px",
+                                borderRadius: 8,
+                                background: "var(--accent)",
+                                color: "var(--accent-foreground)",
+                                fontSize: 12,
+                              }}
+                            >
+                              Kode Pairing Unik (1x pakai):{" "}
+                              <b style={{ fontFamily: "monospace", fontSize: 13 }}>{ag.pairing_code}</b>{" "}
+                              (berlaku s/d {new Date(ag.pairing_expires_at).toLocaleTimeString("id-ID")})
+                            </div>
+                          )}
+                        </div>
+
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          <button
+                            type="button"
+                            className={ag.enabled ? "secondary" : ""}
+                            disabled={busy}
+                            onClick={() => setAgentEnabled(ag.id, !ag.enabled)}
+                          >
+                            {ag.enabled ? "Jeda" : "Hidupkan"}
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={busy}
+                            onClick={() => regenerateAgentCode(ag.id)}
+                          >
+                            Kode Baru
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={downloadingBundle}
+                            onClick={() => downloadAgentInstaller(ag.id)}
+                          >
+                            Download ZIP
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={busy}
+                            style={{ color: "#dc2626" }}
+                            onClick={() => deleteAgent(ag.id, ag.name)}
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div
@@ -1235,6 +1587,11 @@ export default function AdminPage() {
 
                 <div>
                   {j.original_name}
+                  {j.agent_id && (
+                    <span style={{ marginLeft: 8, fontSize: 11, color: "var(--muted-foreground)", fontFamily: "monospace" }}>
+                      [Agent: {j.agent_id}]
+                    </span>
+                  )}
                 </div>
 
                 <div className="job-settings">
