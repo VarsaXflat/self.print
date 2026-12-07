@@ -123,6 +123,8 @@ export function PrintStudio() {
     React.useState(false);
   const [submitting, setSubmitting] =
     React.useState(false);
+  const [cancellingJobId, setCancellingJobId] =
+    React.useState("");
   const defaultsAppliedRef = React.useRef(false);
 
   React.useEffect(() => {
@@ -611,6 +613,44 @@ const sync = async () => {
         : 0)) *
     count *
     copies;
+
+  async function cancelOwnJob(id: string) {
+    if (cancellingJobId) return;
+    if (!confirm("Batalkan pesanan cetak ini? Dokumen yang dibatalkan tidak akan dicetak.")) {
+      return;
+    }
+    const deviceToken = getDeviceToken();
+    if (!deviceToken) {
+      setMessage("Identitas perangkat tidak ditemukan.");
+      return;
+    }
+    setCancellingJobId(id);
+    setMessage("");
+    try {
+      const r = await fetch(`/api/jobs/${encodeURIComponent(id)}/cancel`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-device-token": deviceToken,
+        },
+        body: JSON.stringify({ device_token: deviceToken }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMessage(d.error || "Gagal membatalkan pesanan.");
+        return;
+      }
+      setJob(d);
+      try {
+        localStorage.setItem("print_last_job", JSON.stringify(d));
+      } catch {}
+      setMessage("Pesanan berhasil dibatalkan.");
+    } catch {
+      setMessage("Gagal menghubungi server untuk membatalkan pesanan.");
+    } finally {
+      setCancellingJobId("");
+    }
+  }
 
   async function submit(
     e: React.FormEvent
@@ -1624,6 +1664,19 @@ const sync = async () => {
                       >
                         Chat dengan Admin →
                       </a>
+                    )}
+
+                    {["queued", "claimed"].includes(String(job.status)) && (
+                      <button
+                        type="button"
+                        disabled={cancellingJobId === String(job.id)}
+                        onClick={() => cancelOwnJob(String(job.id))}
+                        className="mt-4 w-full rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-2 text-xs font-semibold text-destructive transition hover:bg-destructive/20 disabled:opacity-60"
+                      >
+                        {cancellingJobId === String(job.id)
+                          ? "Membatalkan..."
+                          : "Batalkan Pesanan"}
+                      </button>
                     )}
                   </div>
                 )}
