@@ -60,6 +60,10 @@ let lastSkipReason = "";
 let lastAlertNotifyAt = 0;
 let lastAlertSignature = "";
 let processingJob = false;
+let syncingStatus = false;
+let cachedPrinterInfo = null;
+let cachedPrinterInfoAt = 0;
+const PRINTER_CACHE_MS = 15000;
 
 const POWERSHELL = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 const LIBREOFFICE_PATHS = [
@@ -115,7 +119,15 @@ function asArray(value) {
   return [value];
 }
 
-async function getPrinterInfo() {
+async function getPrinterInfo(forceRefresh = false) {
+  if (
+    !forceRefresh &&
+    cachedPrinterInfo &&
+    Date.now() - cachedPrinterInfoAt < PRINTER_CACHE_MS
+  ) {
+    return cachedPrinterInfo;
+  }
+
   const output = await powershell(
     "Get-CimInstance Win32_Printer " +
       "| Select-Object Name,Default,PrinterStatus,PrinterState,WorkOffline,DetectedErrorState,PrinterPaperNames " +
@@ -206,7 +218,7 @@ async function getPrinterInfo() {
     reason = `Printer "${name}" melaporkan error state (${errorState}).`;
   }
 
-  return {
+  const info = {
     name,
     paperSizes: asArray(chosen.PrinterPaperNames).filter(Boolean).map(String),
     status: {
@@ -219,11 +231,14 @@ async function getPrinterInfo() {
     ready,
     reason,
   };
+  cachedPrinterInfo = info;
+  cachedPrinterInfoAt = Date.now();
+  return info;
 }
 
 async function syncPrinter() {
   try {
-    const printer = await getPrinterInfo();
+    const printer = await getPrinterInfo(true);
 
     await api(SERVER + "/api/agent/printer", {
       method: "POST",
@@ -258,8 +273,10 @@ async function syncPrinter() {
 }
 
 async function printerStatus() {
+  if (syncingStatus) return;
+  syncingStatus = true;
   try {
-    const printer = await getPrinterInfo();
+    const printer = await getPrinterInfo(false);
     await api(SERVER + "/api/agent/printer", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -271,6 +288,8 @@ async function printerStatus() {
     });
   } catch (error) {
     console.error("Printer status error:", error?.message || error);
+  } finally {
+    syncingStatus = false;
   }
 }
 
