@@ -82,6 +82,37 @@ function findLibreOffice() {
 const jobsDir = path.join(__dirname, "jobs");
 fs.mkdirSync(jobsDir, { recursive: true });
 
+// Pastikan hanya 1 proses agent.js yang berjalan di folder ini (anti-duplikat saat background mode)
+const pidFile = path.join(__dirname, "agent.pid");
+function acquireSingleInstanceLock() {
+  try {
+    if (fs.existsSync(pidFile)) {
+      const oldPid = Number(fs.readFileSync(pidFile, "utf8").trim());
+      if (oldPid && oldPid !== process.pid) {
+        try {
+          process.kill(oldPid, 0);
+          console.log(`Print Agent sudah berjalan di background (PID ${oldPid}). Menutup duplikat.`);
+          process.exit(0);
+        } catch {
+          // PID lama sudah mati, aman lanjut
+        }
+      }
+    }
+    fs.writeFileSync(pidFile, String(process.pid), "utf8");
+    const cleanupPid = () => {
+      try {
+        if (fs.existsSync(pidFile) && Number(fs.readFileSync(pidFile, "utf8").trim()) === process.pid) {
+          fs.unlinkSync(pidFile);
+        }
+      } catch {}
+    };
+    process.on("exit", cleanupPid);
+    process.on("SIGINT", () => { cleanupPid(); process.exit(0); });
+    process.on("SIGTERM", () => { cleanupPid(); process.exit(0); });
+  } catch {}
+}
+acquireSingleInstanceLock();
+
 async function api(url, options = {}) {
   const response = await fetch(url, {
     ...options,
@@ -671,9 +702,13 @@ async function checkSelfUpdate() {
     if (downloadedHash !== full.sha256) return false;
     fs.writeFileSync(__filename, full.content, "utf8");
     console.log("Update Print Agent selesai! Memuat ulang otomatis...");
+    try {
+      if (fs.existsSync(pidFile)) fs.unlinkSync(pidFile);
+    } catch {}
     const child = spawn(process.execPath, [__filename], {
       cwd: __dirname,
-      stdio: "inherit",
+      stdio: "ignore",
+      windowsHide: true,
       detached: true,
     });
     child.unref();

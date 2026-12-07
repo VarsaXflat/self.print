@@ -82,36 +82,47 @@ echo [3/4] LibreOffice sudah terpasang - mendukung cetak Word/Excel/PPTX.
 
 :STEP4
 echo.
-set "MAKE_AUTO=N"
-set /p MAKE_AUTO="[4/4] Buat shortcut di Desktop dan jalankan otomatis saat Windows nyala? [Y/N]: "
-if /i not "%MAKE_AUTO%"=="Y" goto START_AGENT
-
+echo [4/4] Mengatur Auto-Start Background Windows agar Print Agent menyala otomatis tanpa jendela CMD...
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ws = New-Object -ComObject WScript.Shell; $d = [Environment]::GetFolderPath('Desktop'); $s = $ws.CreateShortcut((Join-Path $d 'SELF PRINTV Agent.lnk')); $s.TargetPath = (Join-Path '%~dp0' '2-JALANKAN-AGENT.bat'); $s.WorkingDirectory = '%~dp0'; $s.Save(); $st = [Environment]::GetFolderPath('Startup'); $s2 = $ws.CreateShortcut((Join-Path $st 'SELF PRINTV Agent.lnk')); $s2.TargetPath = 'wscript.exe'; $s2.Arguments = '\"' + (Join-Path '%~dp0' 'start-agent-silent.vbs') + '\"'; $s2.WorkingDirectory = '%~dp0'; $s2.Save();"
-echo Shortcut Desktop dan Auto-Start Background Windows berhasil dibuat!
+echo Auto-Start Background Windows ^& Shortcut Desktop berhasil dibuat!
 
 :START_AGENT
 echo.
 echo ========================================================
-echo   SETUP SELESAI! Menjalankan Print Agent sekarang...
+echo   SETUP SELESAI!
+echo   Menjalankan Print Agent di BACKGROUND (tanpa CMD)...
+echo   Kontrol ON/OFF sekarang sepenuhnya dari Dashboard Web!
 echo ========================================================
 echo.
-call "%~dp02-JALANKAN-AGENT.bat"
-pause
+wscript.exe "%~dp0start-agent-silent.vbs"
+timeout /t 3 >nul
+exit /b 0
 `;
 
 const RUN_BAT = `@echo off
 cd /d "%~dp0"
-title SELF PRINTV - Windows Print Agent
-echo ========================================================
-echo          SELF PRINTV - WINDOWS PRINT AGENT
-echo ========================================================
-echo.
 if not exist node_modules (
     echo Dependensi belum terpasang, menjalankan npm install...
     call npm install
 )
-node agent.js
-pause
+wscript.exe "%~dp0start-agent-silent.vbs"
+echo Print Agent sudah aktif berjalan di BACKGROUND (tanpa jendela CMD).
+echo Kontrol ON/OFF cetak langsung dari Dashboard Stand / Server Utama.
+timeout /t 3 >nul
+exit /b 0
+`;
+
+const STOP_BAT = `@echo off
+cd /d "%~dp0"
+if exist agent.pid (
+    set /p PID=<agent.pid
+    taskkill /PID %PID% /F >nul 2>nul
+    del /f /q agent.pid >nul 2>nul
+    echo Print Agent background berhasil dihentikan.
+) else (
+    echo Print Agent sedang tidak berjalan.
+)
+timeout /t 2 >nul
 `;
 
 export async function buildAgentZipBuffer(params: {
@@ -159,9 +170,10 @@ export async function buildAgentZipBuffer(params: {
 
   folder.file("1-INSTALL-OTOMATIS.bat", INSTALL_BAT.replace(/\r?\n/g, "\r\n"));
   folder.file("2-JALANKAN-AGENT.bat", RUN_BAT.replace(/\r?\n/g, "\r\n"));
+  folder.file("3-MATIKAN-AGENT.bat", STOP_BAT.replace(/\r?\n/g, "\r\n"));
   folder.file(
     "start-agent-silent.vbs",
-    'Set WshShell = CreateObject("WScript.Shell")\r\nWshShell.CurrentDirectory = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)\r\nWshShell.Run "cmd /c node agent.js", 0, False\r\n'
+    'Set WshShell = CreateObject("WScript.Shell")\r\nWshShell.CurrentDirectory = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)\r\nWshShell.Run "cmd /c node agent.js >> agent.log 2>&1", 0, False\r\n'
   );
   folder.file("agent.js", agentJs);
   folder.file("package.json", packageJson);
