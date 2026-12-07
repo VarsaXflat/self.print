@@ -1,105 +1,119 @@
 import { NextResponse } from "next/server";
-import { readFile, writeFile } from "fs/promises";
-import { settingsPath } from "../../admin/_util";
+import { authorized } from "../_util";
+import { getSupabase } from "@/lib/supabase-server";
 
-const defaults = {
-  maintenance: false,
-  defaultPaper: "A4",
-  defaultMedia: "hvs",
-  prices: {
-    hvs: 500,
-    color: 1000,
-    other: 1000,
-  },
-  printer: {
-    name: "",
-    paperSizes: [],
-    status: null,
-    updatedAt: null,
-  },
-};
-
-async function loadSettings() {
-  try {
-    const raw = await readFile(
-      settingsPath(),
-      "utf8"
-    );
-
-    const current = JSON.parse(raw);
-
-    return {
-      ...defaults,
-      ...current,
-      prices: {
-        ...defaults.prices,
-        ...(current.prices || {}),
-      },
-      printer: {
-        ...defaults.printer,
-        ...(current.printer || {}),
-      },
-    };
-  } catch {
-    return defaults;
-  }
-}
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export async function POST(req: Request) {
-  if (
-    req.headers.get("x-api-key") !==
-    (process.env.AGENT_API_KEY || "TEST-123")
-  ) {
+  if (!authorized(req)) {
     return NextResponse.json(
       { error: "Unauthorized" },
       { status: 401 }
     );
   }
 
-  const body = await req.json();
+  const agentId =
+    req.headers.get("x-agent-id") ||
+    "STAND-01";
 
-  const settings =
-    await loadSettings();
+  try {
+    const body = await req.json();
 
-  const paperSizes =
-    Array.isArray(body.paperSizes)
-      ? body.paperSizes
-          .filter(Boolean)
-          .map(String)
-      : [];
+    const supabase = getSupabase();
 
-  const printer = {
-    name:
-      String(body.name || ""),
+    const {
+      data: agent,
+      error: agentError,
+    } = await supabase
+      .from("agents")
+      .select("id")
+      .eq("id", agentId)
+      .maybeSingle();
 
-    paperSizes,
+    if (agentError) {
+      throw agentError;
+    }
 
-    status:
-      body.status &&
-      typeof body.status === "object"
-        ? body.status
-        : null,
+    if (!agent) {
+      return NextResponse.json(
+        {
+          error: "Agent tidak terdaftar.",
+        },
+        { status: 403 }
+      );
+    }
 
-    updatedAt:
-      new Date().toISOString(),
-  };
+    const paperSizes =
+      Array.isArray(body.paperSizes)
+        ? body.paperSizes
+            .filter(Boolean)
+            .map(String)
+        : [];
 
-  const next = {
-    ...settings,
-    printer,
-  };
+    const now =
+      new Date().toISOString();
 
-  await writeFile(
-    settingsPath(),
-    JSON.stringify(
-      next,
-      null,
-      2
-    ),
-    "utf8"
-  );
+    const printer = {
+      name: String(body.name || ""),
+      paperSizes,
+      status:
+        body.status &&
+        typeof body.status === "object"
+          ? body.status
+          : null,
+      updatedAt: now,
+    };
 
-  return NextResponse.json(
-    printer
-  );
+    const {
+      error: agentUpdateError,
+    } = await supabase
+      .from("agents")
+      .update({
+        printer_name: printer.name,
+        paper_sizes: paperSizes,
+        online: true,
+        last_seen: now,
+        updated_at: now,
+      })
+      .eq("id", agentId);
+
+    if (agentUpdateError) {
+      throw agentUpdateError;
+    }
+
+    const {
+      data,
+      error,
+    } = await supabase
+      .from("settings")
+      .update({
+        printer,
+        updated_at: now,
+      })
+      .eq("id", 1)
+      .select("printer")
+      .single();
+
+    if (error) {
+      throw error;
+    }
+
+    return NextResponse.json(
+      data?.printer || printer
+    );
+  } catch (error) {
+    console.error(
+      "AGENT PRINTER ERROR:",
+      error
+    );
+
+    return NextResponse.json(
+      {
+        error:
+          "Gagal menyimpan status printer.",
+      },
+      { status: 500 }
+    );
+  }
 }

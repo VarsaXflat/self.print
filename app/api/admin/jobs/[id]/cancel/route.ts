@@ -1,4 +1,74 @@
 import { NextResponse } from "next/server";
-import { adminOk, jobsPath } from "../../../_util";
-import { readFile, writeFile } from "fs/promises";
-export async function POST(req:Request,{params}:{params:{id:string}}){if(!await adminOk(req))return NextResponse.json({error:"Unauthorized"},{status:401});const p=jobsPath(params.id);const j=JSON.parse(await readFile(p,"utf8"));j.status="cancelled";j.status_detail="Dibatalkan admin";j.updated_at=new Date().toISOString();await writeFile(p,JSON.stringify(j,null,2));return NextResponse.json(j)}
+import { adminOk } from "../../../_util";
+import { getSupabase } from "@/lib/supabase-server";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+export async function POST(
+  req: Request,
+  { params }: { params: { id: string } }
+) {
+  if (!(await adminOk(req))) {
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401 }
+    );
+  }
+
+  try {
+    const supabase = getSupabase();
+
+    const updatedAt =
+      new Date().toISOString();
+
+    const historyExpiresAt =
+      new Date(
+        Date.now() + 48 * 60 * 60 * 1000
+      ).toISOString();
+
+    const { data, error } =
+      await supabase
+        .from("jobs")
+        .update({
+          status: "cancelled",
+          status_detail:
+            "Dibatalkan admin",
+          history_expires_at:
+            historyExpiresAt,
+          updated_at: updatedAt,
+        })
+        .eq("id", params.id)
+        .select("*")
+        .maybeSingle();
+
+    if (error) {
+      throw error;
+    }
+
+    if (!data) {
+      return NextResponse.json(
+        {
+          error:
+            "Job tidak ditemukan",
+        },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json(data);
+  } catch (error) {
+    console.error(
+      "SUPABASE CANCEL JOB ERROR:",
+      error
+    );
+
+    return NextResponse.json(
+      {
+        error:
+          "Gagal membatalkan job.",
+      },
+      { status: 500 }
+    );
+  }
+}

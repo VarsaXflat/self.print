@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { mkdir, readFile, writeFile } from "fs/promises";
-import path from "path";
-import { adminOk, settingsPath } from "../_util";
+import { adminOk } from "../_util";
+import { getSupabase } from "@/lib/supabase-server";
 
 const defaults = {
   maintenance: false,
@@ -20,25 +19,59 @@ const defaults = {
 };
 
 async function loadSettings() {
-  try {
-    const raw = await readFile(settingsPath(), "utf8");
-    const saved = JSON.parse(raw);
+  const supabase = getSupabase();
 
-    return {
-      ...defaults,
-      ...saved,
-      prices: {
-        ...defaults.prices,
-        ...(saved.prices || {}),
-      },
-      printer: {
-        ...defaults.printer,
-        ...(saved.printer || {}),
-      },
-    };
-  } catch {
-    return { ...defaults };
+  const { data, error } = await supabase
+    .from("settings")
+    .select("*")
+    .eq("id", 1)
+    .maybeSingle();
+
+  if (error) {
+    throw error;
   }
+
+  if (!data) {
+    const { data: created, error: createError } =
+      await supabase
+        .from("settings")
+        .insert({
+          id: 1,
+          maintenance: defaults.maintenance,
+          announcement: defaults.announcement,
+          default_paper: defaults.defaultPaper,
+          default_media: defaults.defaultMedia,
+          prices: defaults.prices,
+          printer: defaults.printer,
+        })
+        .select("*")
+        .single();
+
+    if (createError) {
+      throw createError;
+    }
+
+    return normalizeSettings(created);
+  }
+
+  return normalizeSettings(data);
+}
+
+function normalizeSettings(row: any) {
+  return {
+    maintenance: Boolean(row.maintenance),
+    announcement: String(row.announcement || ""),
+    defaultPaper: String(row.default_paper || "A4"),
+    defaultMedia: String(row.default_media || "hvs"),
+    prices: {
+      ...defaults.prices,
+      ...(row.prices || {}),
+    },
+    printer: {
+      ...defaults.printer,
+      ...(row.printer || {}),
+    },
+  };
 }
 
 export async function GET(req: Request) {
@@ -49,7 +82,18 @@ export async function GET(req: Request) {
     );
   }
 
-  return NextResponse.json(await loadSettings());
+  try {
+    return NextResponse.json(
+      await loadSettings()
+    );
+  } catch (error) {
+    console.error("ADMIN SETTINGS GET ERROR:", error);
+
+    return NextResponse.json(
+      { error: "Gagal mengambil pengaturan." },
+      { status: 500 }
+    );
+  }
 }
 
 export async function POST(req: Request) {
@@ -97,18 +141,30 @@ export async function POST(req: Request) {
       );
     }
 
-    const file = settingsPath();
+    const supabase = getSupabase();
 
-    await mkdir(path.dirname(file), { recursive: true });
-    await writeFile(
-      file,
-      JSON.stringify(next, null, 2),
-      "utf8"
+    const { data, error } = await supabase
+      .from("settings")
+      .update({
+        maintenance: Boolean(next.maintenance),
+        announcement: String(next.announcement || ""),
+        default_paper: String(next.defaultPaper || "A4"),
+        default_media: String(next.defaultMedia || "hvs"),
+        prices: next.prices,
+        printer: next.printer,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", 1)
+      .select("*")
+      .single();
+
+    if (error) {
+      throw error;
+    }
+
+    return NextResponse.json(
+      normalizeSettings(data)
     );
-
-    const verified = await loadSettings();
-
-    return NextResponse.json(verified);
   } catch (error) {
     console.error("ADMIN SETTINGS POST ERROR:", error);
 
@@ -124,4 +180,3 @@ export async function POST(req: Request) {
     );
   }
 }
-

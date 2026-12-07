@@ -1,5 +1,84 @@
 import { NextResponse } from "next/server";
-import { readdir, readFile } from "fs/promises";
-import path from "path";
 import { adminOk } from "../_util";
-export async function GET(req:Request){if(!await adminOk(req))return NextResponse.json({error:"Unauthorized"},{status:401});const dir=path.join(process.cwd(),"data","jobs");const names=await readdir(dir).catch(()=>[]);const jobs=[];for(const n of names.filter(x=>x.endsWith(".json"))){try{jobs.push(JSON.parse(await readFile(path.join(dir,n),"utf8")))}catch{}}jobs.sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));return NextResponse.json(jobs)}
+import { getSupabase } from "@/lib/supabase-server";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+export async function GET(req: Request) {
+  if (!(await adminOk(req))) {
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401 }
+    );
+  }
+
+  try {
+    const supabase = getSupabase();
+
+    const { data, error } = await supabase
+      .from("jobs")
+      .select("*")
+      .eq("admin_hidden", false)
+      .order("created_at", {
+        ascending: false,
+      });
+
+    if (error) {
+      throw error;
+    }
+
+    const jobs = await Promise.all(
+      (data || []).map(async (job: any) => {
+        let query = supabase
+          .from("chat_messages")
+          .select("id", {
+            count: "exact",
+            head: true,
+          })
+          .eq("job_id", String(job.id))
+          .eq("sender", "consumer");
+
+        if (job.admin_last_read_at) {
+          query = query.gt(
+            "created_at",
+            job.admin_last_read_at
+          );
+        }
+
+        const { count, error: unreadError } = await query;
+
+        if (unreadError) {
+          console.error(
+            "SUPABASE ADMIN UNREAD ERROR:",
+            unreadError
+          );
+        }
+
+        return {
+          ...job,
+          unread: Number(count || 0),
+        };
+      })
+    );
+
+    return NextResponse.json(jobs, {
+      headers: {
+        "Cache-Control":
+          "no-store, no-cache, must-revalidate",
+        Pragma: "no-cache",
+        Expires: "0",
+      },
+    });
+  } catch (error) {
+    console.error(
+      "SUPABASE ADMIN GET JOBS ERROR:",
+      error
+    );
+
+    return NextResponse.json(
+      { error: "Gagal mengambil antrean." },
+      { status: 500 }
+    );
+  }
+}

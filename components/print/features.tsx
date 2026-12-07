@@ -1,4 +1,5 @@
 "use client";
+"use client";
 import { motion } from "framer-motion";
 import { Upload, Wallet, Zap, Sparkles, Shield, Leaf } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";

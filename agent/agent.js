@@ -1,4 +1,4 @@
-const fs = require("fs");
+﻿const fs = require("fs");
 const path = require("path");
 const { execFile } = require("child_process");
 const { promisify } = require("util");
@@ -15,9 +15,13 @@ const API_KEY =
   process.env.AGENT_API_KEY ||
   "TEST-123";
 
+const AGENT_ID =
+  process.env.AGENT_ID ||
+  "STAND-01";
+
 const PRINTER =
   process.env.PRINTER_NAME ||
-  "";
+  "Microsoft Print to PDF";
 let lastPrinterCapabilityKey = "";
 
 const POWERSHELL =
@@ -36,8 +40,9 @@ async function api(url, options = {}) {
     url,
     {
       ...options,
-      headers: {
-        "x-api-key": API_KEY,
+headers: {
+  "x-api-key": API_KEY,
+  "x-agent-id": AGENT_ID,
         ...(options.headers || {})
       }
     }
@@ -370,11 +375,12 @@ async function processJob() {
           SERVER
         ),
         {
-          headers: {
-            "x-api-key":
-              API_KEY
-          }
-        }
+headers: {
+  "x-api-key":
+    API_KEY,
+  "x-agent-id":
+    AGENT_ID
+}        }
       );
 
     if (!download.ok) {
@@ -402,7 +408,38 @@ async function processJob() {
       }
     );
 
-    if (ext === ".pdf") {       await print(         local,         {           printer: PRINTER || undefined,           copies: Number(job.copies) || 1,           pages: job.pages && job.pages !== "all" ? job.pages : undefined,           monochrome: job.color === "bw",           orientation: job.orientation === "landscape" ? "landscape" : "portrait",           silent: true         }       );     }
+    if (ext === ".pdf") {
+      await print(local, {
+        printer: PRINTER || undefined,
+        copies: Number(job.copies) || 1,
+        pages: job.pages && job.pages !== "all" ? job.pages : undefined,
+ monochrome: job.color === "bw",
+ orientation: job.orientation === "landscape" ? "landscape" : "portrait",
+ silent: true
+ });
+    } else {
+      console.log(
+        "Native print:",
+        ext
+      );
+
+      if (
+        job.pages &&
+        job.pages !== "all"
+      ) {
+        console.log(
+          "Page range format non-PDF:",
+          job.pages
+        );
+      }
+
+      await nativePrint(
+        local,
+        job,
+        (await getPrinterInfo()).name
+      );
+    }
+
     await api(
       SERVER +
       "/api/agent/jobs/" +
@@ -466,3 +503,5 @@ async function main() {
 }
 
 main();
+
+

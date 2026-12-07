@@ -1,18 +1,1514 @@
-"use client";
+﻿"use client";
+
 import * as React from "react";
 import { motion } from "framer-motion";
-import { FileStack, Upload, Wand2 } from "lucide-react";
-const money=(n:number)=>`Rp ${Number(n||0).toLocaleString("id-ID")}`;
-export function PrintStudio(){
- const [file,setFile]=React.useState<File|null>(null),[name,setName]=React.useState(""),[phone,setPhone]=React.useState(""),[copies,setCopies]=React.useState(1),[color,setColor]=React.useState("color"),[size,setSize]=React.useState("A4"),[orientation,setOrientation]=React.useState("portrait"),[media,setMedia]=React.useState("hvs"),[pages,setPages]=React.useState("all"),[note,setNote]=React.useState(""),[laminating,setLaminating]=React.useState(false),[detected,setDetected]=React.useState<number|null>(null),[job,setJob]=React.useState<any>(null),[queue,setQueue]=React.useState<any[]>([]),[settings,setSettings]=React.useState<any>({prices:{hvs:500,color:1000,other:1000}}),[message,setMessage]=React.useState(""),[counting,setCounting]=React.useState(false);
- React.useEffect(()=>{fetch("/api/jobs",{cache:"no-store"}).then(r=>r.json()).then(d=>{setQueue(d.jobs||[]);setSettings(d)}).catch(()=>{});const t=setInterval(()=>fetch("/api/jobs",{cache:"no-store"}).then(r=>r.json()).then(d=>{setQueue(d.jobs||[]);setSettings(d)}).catch(()=>{}),3000);return()=>clearInterval(t)},[]);
- async function choose(f:File|null){setFile(f);setDetected(null);if(!f)return;setCounting(true);try{const x=new FormData();x.append("file",f);const r=await fetch("/api/jobs/page-count",{method:"POST",body:x});const d=await r.json();if(r.ok)setDetected(Math.max(1,Number(d.detected_pages)||1));else setMessage(d.error||"Gagal menghitung halaman.")}catch{setMessage("Gagal menghitung halaman.")}finally{setCounting(false)}}
- const count=detected===null?0:(pages.toLowerCase()==="all"?detected:pages.split(",").reduce((n,p)=>{const x=p.trim(),r=x.match(/^(\d+)\s*-\s*(\d+)$/);if(/^\d+$/.test(x))return n+1;return r&&+r[2]>=+r[1]?n+ +r[2]- +r[1]+1:n},0));
- const unit=media==="hvs"?(settings.prices?.hvs??500):media==="matte"?(settings.prices?.matte??settings.prices?.other??1000):(settings.prices?.other??1000);const total=(unit+(laminating?5000:0))*count*copies;
- async function submit(e:React.FormEvent){e.preventDefault();setMessage("");if(!file){setMessage("Pilih dokumen terlebih dahulu.");return}if(!name.trim()){setMessage("Nama pengirim wajib diisi.");return}if(size==="custom"&&!note.trim()){setMessage("Untuk Custom, jelaskan ukuran pada catatan.");return}if(detected===null){setMessage("Tunggu jumlah halaman selesai dihitung.");return}const f=new FormData();f.append("file",file);f.append("sender_name",name.trim());f.append("sender_phone",phone.trim());f.append("copies",String(copies));f.append("detected_pages",String(detected));f.append("color",color);f.append("size",size);f.append("orientation",orientation);f.append("media",media);f.append("laminating",String(laminating));f.append("pages",pages);f.append("note",note);f.append("native_settings","true");const r=await fetch("/api/jobs",{method:"POST",body:f});const d=await r.json();if(!r.ok){setMessage(d.error||"Gagal mengirim antrean.");return}setJob(d);setMessage("")}
- return <section id="cetak" className="relative scroll-mt-20 py-20 md:py-28"><div className="absolute inset-0 mesh-gradient opacity-30 pointer-events-none"/><div className="relative mx-auto max-w-6xl px-4 sm:px-6 lg:px-8"><motion.div initial={{opacity:0,y:16}} whileInView={{opacity:1,y:0}} viewport={{once:true}} className="max-w-2xl mb-10 md:mb-14"><div className="inline-flex items-center gap-2 rounded-full border border-border bg-card/70 backdrop-blur px-3 py-1 text-xs font-medium text-muted-foreground mb-4"><Wand2 className="h-3 w-3 text-[var(--brand-deep)]"/>Print Studio</div><h2 className="text-3xl md:text-4xl lg:text-5xl font-semibold tracking-tight text-balance">Upload & atur cetakan<br/><em className="font-display italic text-[var(--brand-deep)] font-normal">dalam satu layar.</em></h2><p className="mt-4 text-base md:text-lg text-muted-foreground text-pretty">Tarik dokumen Anda, pilih opsi cetak, dan lihat harga update real-time. Tidak perlu login, tidak perlu antri.</p></motion.div>
- <div className="grid lg:grid-cols-12 gap-6 lg:gap-8"><div className="lg:col-span-7 space-y-6"><form onSubmit={submit} className="space-y-6"><div><div className="flex items-center gap-2 mb-3"><div className="grid place-items-center h-7 w-7 rounded-lg bg-primary text-primary-foreground"><span className="text-xs font-bold">1</span></div><h3 className="text-sm font-semibold">Upload Dokumen</h3></div><label className="block rounded-2xl border-2 border-dashed border-border bg-card/60 p-8 text-center cursor-pointer hover:border-[var(--brand)] transition"><Upload className="mx-auto h-8 w-8 text-muted-foreground"/><div className="mt-3 text-sm font-medium">Klik untuk pilih dokumen</div><div className="mt-1 text-xs text-muted-foreground">PDF, Word, Excel, PowerPoint, JPG, PNG, WebP, TXT — maks. 50MB</div><input type="file" className="hidden" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt" onChange={e=>choose(e.target.files?.[0]||null)}/>{file&&<div className="mt-4 text-sm font-medium">{file.name}{counting?" — menghitung halaman...":detected?` — ${detected} halaman`:""}</div>}</label></div>
- <div className="rounded-2xl border border-border bg-card p-5 md:p-6"><div className="flex items-center gap-2 mb-5"><div className="grid place-items-center h-7 w-7 rounded-lg bg-primary text-primary-foreground"><span className="text-xs font-bold">2</span></div><h3 className="text-sm font-semibold">Atur Opsi Cetak</h3></div><div className="grid grid-cols-1 sm:grid-cols-2 gap-4"><label className="text-sm font-medium">Nama Pengirim<input required value={name} onChange={e=>setName(e.target.value)} className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm" placeholder="Nama untuk pengambilan"/></label><label className="text-sm font-medium">Nomor HP <span className="text-muted-foreground font-normal">(opsional)</span><input value={phone} onChange={e=>setPhone(e.target.value)} className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm" placeholder="08123456789" inputMode="tel"/></label><label className="text-sm font-medium">Media<select value={media} onChange={e=>setMedia(e.target.value)} className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm"><option value="hvs">Plain paper</option><option value="matte">Matte paper</option><option value="premium_glossy">Premium Glossy</option><option value="photo_glossy">Photo Paper Glossy</option></select></label><label className="text-sm font-medium">Ukuran<select value={size} onChange={e=>setSize(e.target.value)} className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm"><option>A4</option><option>F4</option><option value="custom">Custom</option></select></label><label className="text-sm font-medium">Orientasi<select value={orientation} onChange={e=>setOrientation(e.target.value)} className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm"><option value="portrait">Portrait (Tegak)</option><option value="landscape">Landscape (Mendatar)</option></select></label><label className="text-sm font-medium">Warna<select value={color} onChange={e=>setColor(e.target.value)} className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm"><option value="bw">Hitam Putih</option><option value="color">Warna</option></select></label></div><label className="block mt-4 text-sm font-medium">Halaman yang dicetak<input value={pages} onChange={e=>setPages(e.target.value)} className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm" placeholder="all atau contoh: 1-3,5,8"/></label><div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4"><label className="text-sm font-medium">Jumlah Copy<div className="mt-2 flex items-center gap-3"><button type="button" className="h-10 w-10 rounded-lg border" onClick={()=>setCopies(Math.max(1,copies-1))}>−</button><strong>{copies}</strong><button type="button" className="h-10 w-10 rounded-lg border" onClick={()=>setCopies(copies+1)}>+</button></div></label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={laminating} onChange={e=>setLaminating(e.target.checked)}/> Laminating — Rp 5.000 / lembar</label></div><label className="block mt-4 text-sm font-medium">Note / Catatan<textarea value={note} onChange={e=>setNote(e.target.value)} className="mt-2 min-h-24 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm" placeholder="Contoh: tolong staples 2 lembar..."/></label></div><button type="submit" className="w-full rounded-xl bg-primary text-primary-foreground h-12 font-medium shadow-lg">KIRIM KE ANTREAN</button>{message&&<div className="rounded-xl border border-border bg-card p-4 text-sm">{message}</div>}</form></div>
- <div className="lg:col-span-5"><div className="lg:sticky lg:top-24 space-y-4"><div className="rounded-2xl border border-border bg-card p-5 md:p-6"><div className="flex items-center gap-2 mb-5"><div className="grid place-items-center h-7 w-7 rounded-lg bg-primary text-primary-foreground"><span className="text-xs font-bold">3</span></div><h3 className="text-sm font-semibold">Ringkasan Harga</h3></div><div className="space-y-3 text-sm"><div className="flex justify-between"><span className="text-muted-foreground">Halaman</span><b>{count}</b></div><div className="flex justify-between"><span className="text-muted-foreground">Copy</span><b>{copies}</b></div><div className="flex justify-between"><span className="text-muted-foreground">Harga / lembar</span><b>{money(unit)}</b></div>{laminating&&<div className="flex justify-between"><span className="text-muted-foreground">Laminating</span><b>Rp 5.000</b></div>}<div className="border-t border-border pt-4 flex justify-between text-base"><span>Total</span><strong>{money(total)}</strong></div></div></div><div className="rounded-xl border border-border bg-muted/20 p-4"><p className="text-xs text-muted-foreground leading-relaxed">💡 Harga dihitung langsung dari tarif admin dan jumlah halaman yang dipilih.</p></div>{job&&<div className="rounded-2xl border border-border bg-card p-5"><div className="text-xs text-muted-foreground">NAMA PENGIRIM</div><div className="text-lg font-semibold mt-1">{job.sender_name}</div><div className="mt-3 text-sm">Status: <b>{job.status}</b></div><div className="mt-1 text-sm">ID internal: <span className="font-mono">{job.id}</span></div><a href="/queue" className="mt-4 block text-sm font-medium text-[var(--brand-deep)]">Lihat antrean →</a></div>}</div></div></div></div></section>;
+import {
+  FileStack,
+  Megaphone,
+  Upload,
+  Wand2,
+} from "lucide-react";
+
+const money = (n: number) =>
+  `Rp ${Number(n || 0).toLocaleString("id-ID")}`;
+
+function getDeviceToken() {
+  try {
+    let token =
+      localStorage.getItem("print_device_token") || "";
+
+    if (!token) {
+      token =
+        crypto.randomUUID() +
+        "-" +
+        Math.random().toString(36).slice(2);
+
+      localStorage.setItem(
+        "print_device_token",
+        token
+      );
+    }
+
+    return token;
+  } catch {
+    return "";
+  }
 }
+
+function getChatToken(id: string) {
+  try {
+    return (
+      localStorage.getItem(
+        "print_chat_" + String(id)
+      ) || ""
+    );
+  } catch {
+    return "";
+  }
+}
+
+function statusLabel(status: string) {
+  switch (status) {
+    case "completed":
+      return "Selesai";
+    case "cancelled":
+      return "Dibatalkan";
+    case "failed":
+      return "Gagal";
+    case "queued":
+      return "Menunggu";
+    case "claimed":
+      return "Diproses";
+    case "printing":
+      return "Mencetak";
+    default:
+      return status;
+  }
+}
+
+export function PrintStudio() {
+  const [file, setFile] =
+    React.useState<File | null>(null);
+  const [files, setFiles] = React.useState<File[]>([]);
+  const [name, setName] =
+    React.useState("");
+  const [phone, setPhone] =
+    React.useState("");
+  const [copies, setCopies] =
+    React.useState(1);
+  const [color, setColor] =
+    React.useState("color");
+  const [size, setSize] =
+    React.useState("A4");
+  const [orientation, setOrientation] =
+    React.useState("portrait");
+  const [media, setMedia] =
+    React.useState("hvs");
+  const [pages, setPages] =
+    React.useState("all");
+  const [note, setNote] =
+    React.useState("");
+  const [laminating, setLaminating] =
+    React.useState(false);
+  const [detected, setDetected] =
+    React.useState<number | null>(null);
+  const [filePageCounts, setFilePageCounts] = React.useState<Record<string, number>>({});
+  const [job, setJob] =
+    React.useState<any>(null);
+  const [queue, setQueue] =
+    React.useState<any[]>([]);
+  const [history, setHistory] =
+    React.useState<any[]>([]);
+  const [unread, setUnread] =
+    React.useState<Record<string, number>>({});
+  const [settings, setSettings] =
+    React.useState<any>({
+      prices: {
+        hvs: 500,
+        color: 1000,
+        other: 1000,
+      },
+    });
+  const [message, setMessage] =
+    React.useState("");
+  const [counting, setCounting] =
+    React.useState(false);
+
+  React.useEffect(() => {
+    try {
+      const saved =
+        localStorage.getItem(
+          "print_last_job"
+        );
+
+      if (saved) {
+        setJob(JSON.parse(saved));
+      }
+
+      getDeviceToken();
+    } catch {}
+  }, []);
+
+  React.useEffect(() => {
+    const load = async () => {
+      try {
+        const deviceToken =
+          getDeviceToken();
+
+        const url = deviceToken
+          ? `/api/jobs?device_token=${encodeURIComponent(
+              deviceToken
+            )}`
+          : "/api/jobs";
+
+        const r = await fetch(url, {
+          cache: "no-store",
+        });
+
+        const d = await r.json();
+
+        const allJobs =
+          Array.isArray(d.jobs)
+            ? d.jobs
+            : [];
+
+        const activeStatuses = [
+          "queued",
+          "claimed",
+          "printing",
+        ];
+
+        const historyStatuses = [
+          "completed",
+          "cancelled",
+          "failed",
+        ];
+
+        const active = allJobs.filter(
+          (item: any) =>
+            activeStatuses.includes(
+              String(item.status)
+            )
+        );
+
+        const terminal = allJobs.filter(
+          (item: any) =>
+            historyStatuses.includes(
+              String(item.status)
+            )
+        );
+
+        setQueue(active);
+        setHistory(terminal);
+        setSettings(d);
+
+        if (job?.id) {
+          const latest = allJobs.find(
+            (item: any) =>
+              String(item.id) ===
+              String(job.id)
+          );
+
+          if (latest) {
+            setJob((prev: any) => {
+              const next = {
+                ...prev,
+                ...latest,
+              };
+
+              try {
+                localStorage.setItem(
+                  "print_last_job",
+                  JSON.stringify(next)
+                );
+              } catch {}
+
+              return next;
+            });
+          }
+        }
+      } catch {}
+    };
+
+    load();
+
+    const t = setInterval(
+      load,
+      3000
+    );
+
+    return () =>
+      clearInterval(t);
+  }, [job?.id]);
+
+React.useEffect(() => {
+  let cancelled = false;
+
+  const loadUnread = async () => {
+    if (!history.length) {
+      if (!cancelled) {
+        setUnread({});
+      }
+      return;
+    }
+
+    await Promise.all(
+      history.map(async (item: any) => {
+const id = String(item.id);
+const token =
+  getChatToken(id) ||
+  String(item.chat_token || "");
+const deviceToken =
+  getDeviceToken();
+
+if (!token || !deviceToken) return;
+
+try {
+  localStorage.setItem(
+    "print_chat_" + id,
+    token
+  );
+} catch {}
+        try {
+          const r = await fetch(
+            `/api/chat?job=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}&device_token=${encodeURIComponent(deviceToken)}&unread=1`,
+            {
+              cache: "no-store",
+            }
+          );
+
+          if (!r.ok) return;
+
+          const d = await r.json();
+          const count = Number(d.unread || 0);
+
+          if (!cancelled) {
+            setUnread((prev) => ({
+              ...prev,
+              [id]: count,
+            }));
+          }
+        } catch {}
+      })
+    );
+  };
+
+  loadUnread();
+
+  const t = setInterval(loadUnread, 3000);
+
+  return () => {
+    cancelled = true;
+    clearInterval(t);
+  };
+}, [history]);  React.useEffect(() => {
+    if (!job?.id) return;
+
+const sync = async () => {
+  try {
+    const deviceToken = getDeviceToken();
+
+    const r = await fetch(
+      "/api/jobs/" +
+        encodeURIComponent(
+          String(job.id)
+        ) +
+        "?device_token=" +
+        encodeURIComponent(deviceToken),
+      {
+        cache: "no-store",
+      }
+    );
+
+    if (!r.ok) {
+      if (
+        r.status === 404 ||
+        r.status === 410
+      ) {
+        localStorage.removeItem(
+          "print_last_job"
+        );
+
+        setJob(null);
+      }
+
+      return;
+    }
+
+    const d = await r.json();
+
+    setJob((prev: any) => {
+      const next = {
+        ...prev,
+        ...d,
+      };
+
+      localStorage.setItem(
+        "print_last_job",
+        JSON.stringify(next)
+      );
+
+      return next;
+    });
+  } catch {}
+};
+    sync();
+
+    const t = setInterval(
+      sync,
+      3000
+    );
+
+    return () =>
+      clearInterval(t);
+  }, [job?.id]);
+
+  async function choose(
+    f: File | null
+  ) {
+    setFile(f);
+    setDetected(null);
+
+    if (!f) return;
+
+    setCounting(true);
+
+    try {
+      const x = new FormData();
+
+      x.append("file", f);
+
+      const r = await fetch(
+        "/api/jobs/page-count",
+        {
+          method: "POST",
+          body: x,
+        }
+      );
+
+      const d = await r.json();
+
+      if (r.ok) {
+        const detectedPages = Math.max(1, Number(d.detected_pages) || 1);
+        const fileKey = `${f.name}-${f.lastModified}-${f.size}`;
+        setFilePageCounts((prev) => ({ ...prev, [fileKey]: detectedPages }));
+        setDetected(detectedPages);
+      } else {
+        setMessage(
+          d.error ||
+            "Gagal menghitung halaman."
+        );
+      }
+    } catch {
+      setMessage(
+        "Gagal menghitung halaman."
+      );
+    } finally {
+      setCounting(false);
+    }
+  }
+
+  const count =
+    detected === null
+      ? 0
+      : pages.toLowerCase() === "all"
+      ? detected
+      : pages
+          .split(",")
+          .reduce(
+            (n, p) => {
+              const x =
+                p.trim();
+
+              const r =
+                x.match(
+                  /^(\d+)\s*-\s*(\d+)$/
+                );
+
+              if (/^\d+$/.test(x)) {
+                return n + 1;
+              }
+
+              return r &&
+                +r[2] >= +r[1]
+                ? n +
+                    +r[2] -
+                    +r[1] +
+                    1
+                : n;
+            },
+            0
+          );
+
+  const unit =
+    media === "hvs"
+      ? settings.prices?.hvs ??
+        500
+      : media === "matte"
+      ? settings.prices?.matte ??
+        settings.prices?.other ??
+        1000
+      : settings.prices?.other ??
+        1000;
+
+  const total =
+    (unit +
+      (laminating
+        ? 5000
+        : 0)) *
+    count *
+    copies;
+
+  async function submit(
+    e: React.FormEvent
+  ) {
+    e.preventDefault();
+
+    setMessage("");
+
+    if (files.length === 0) {
+      setMessage(
+        "Pilih dokumen terlebih dahulu."
+      );
+      return;
+    }
+
+    if (!name.trim()) {
+      setMessage(
+        "Nama pengirim wajib diisi."
+      );
+      return;
+    }
+
+    if (
+      size === "custom" &&
+      !note.trim()
+    ) {
+      setMessage(
+        "Untuk Custom, jelaskan ukuran pada catatan."
+      );
+      return;
+    }
+
+    const deviceToken =
+      getDeviceToken();
+
+    if (!deviceToken) {
+      setMessage(
+        "Identitas perangkat tidak ditemukan. Silakan muat ulang halaman."
+      );
+      return;
+    }
+
+    const jobs: any[] = [];
+
+    for (const currentFile of files) {
+      const fileKey =
+        currentFile.name +
+        "-" +
+        currentFile.lastModified +
+        "-" +
+        currentFile.size;
+
+      const currentDetected =
+        filePageCounts[fileKey];
+
+      if (!currentDetected) {
+        setMessage(
+          "Tunggu jumlah halaman semua dokumen selesai dihitung."
+        );
+        return;
+      }
+    }
+
+    for (const currentFile of files) {
+      const fileKey =
+        currentFile.name +
+        "-" +
+        currentFile.lastModified +
+        "-" +
+        currentFile.size;
+
+      const currentDetected =
+        filePageCounts[fileKey];
+
+      const f =
+        new FormData();
+
+      f.append(
+        "file",
+        currentFile
+      );
+
+      f.append(
+        "consumer_device_token",
+        deviceToken
+      );
+
+      f.append(
+        "sender_name",
+        name.trim()
+      );
+
+      f.append(
+        "sender_phone",
+        phone.trim()
+      );
+
+      f.append(
+        "copies",
+        String(copies)
+      );
+
+      f.append(
+        "detected_pages",
+        String(currentDetected)
+      );
+
+      f.append(
+        "color",
+        color
+      );
+
+      f.append(
+        "size",
+        size
+      );
+
+      f.append(
+        "orientation",
+        orientation
+      );
+
+      f.append(
+        "media",
+        media
+      );
+
+      f.append(
+        "laminating",
+        String(laminating)
+      );
+
+      f.append(
+        "pages",
+        pages
+      );
+
+      f.append(
+        "note",
+        note
+      );
+
+      f.append(
+        "native_settings",
+        "true"
+      );
+
+      const r =
+        await fetch(
+          "/api/jobs",
+          {
+            method: "POST",
+            body: f,
+          }
+        );
+
+      const d =
+        await r.json();
+
+      if (!r.ok) {
+        setMessage(
+          d.error ||
+            "Gagal mengirim antrean."
+        );
+        return;
+      }
+
+      jobs.push(d);
+
+      localStorage.setItem(
+        "print_last_job",
+        JSON.stringify(d)
+      );
+
+      if (
+        d.id &&
+        d.chat_token
+      ) {
+        localStorage.setItem(
+          "print_chat_" +
+            String(d.id),
+          String(
+            d.chat_token
+          )
+        );
+      }
+
+      setUnread((prev) => ({
+        ...prev,
+        [String(d.id)]: 0,
+      }));
+    }
+
+    const lastJob =
+      jobs[jobs.length - 1];
+
+    if (lastJob) {
+      setJob(lastJob);
+    }
+
+    setMessage("");
+  }
+  if (settings.maintenance) {
+    return (
+      <section
+        id="cetak"
+        className="relative scroll-mt-20 py-24 md:py-32"
+      >
+        <div className="absolute inset-0 mesh-gradient opacity-40 pointer-events-none" />
+
+        <div className="relative mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
+          <motion.div
+            initial={{
+              opacity: 0,
+              y: 20,
+            }}
+            animate={{
+              opacity: 1,
+              y: 0,
+            }}
+            transition={{
+              duration: 0.55,
+            }}
+            className="rounded-3xl border border-border bg-card p-8 text-center shadow-sm md:p-12"
+          >
+            <motion.div
+              initial={{
+                scale: 0.85,
+                opacity: 0,
+              }}
+              animate={{
+                scale: 1,
+                opacity: 1,
+              }}
+              transition={{
+                duration: 0.5,
+                delay: 0.15,
+              }}
+              className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-[var(--brand-soft)] text-[var(--brand-deep)]"
+            >
+              <Wand2 className="h-7 w-7" />
+            </motion.div>
+
+            <div className="mt-6 inline-flex items-center gap-2 rounded-full border border-border bg-background px-3 py-1 text-xs font-medium text-muted-foreground">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--brand)]" />
+              Maintenance
+            </div>
+
+            <h2 className="mt-4 text-3xl font-semibold tracking-tight md:text-4xl">
+              Layanan sedang diperbarui
+            </h2>
+
+            <p className="mx-auto mt-4 max-w-xl text-sm leading-6 text-muted-foreground md:text-base">
+              Fitur pencetakan sementara tidak dapat digunakan karena sistem
+              sedang dalam pemeliharaan. Silakan kembali beberapa saat lagi.
+            </p>
+
+            {settings.announcement && (
+              <motion.div
+                initial={{
+                  opacity: 0,
+                  y: 10,
+                }}
+                animate={{
+                  opacity: 1,
+                  y: 0,
+                }}
+                transition={{
+                  duration: 0.45,
+                  delay: 0.3,
+                }}
+                className="mt-8 rounded-2xl border border-[var(--brand)]/20 bg-[var(--brand-soft)]/60 p-4 text-left"
+              >
+                <div className="text-xs font-semibold uppercase tracking-wider text-[var(--brand-deep)]">
+                  Pengumuman
+                </div>
+
+                <p className="mt-2 text-sm leading-6 text-foreground/80">
+                  {settings.announcement}
+                </p>
+              </motion.div>
+            )}
+
+            <motion.a
+              href="/queue"
+              whileHover={{
+                y: -2,
+              }}
+              whileTap={{
+                scale: 0.98,
+              }}
+              className="mt-8 inline-flex items-center justify-center rounded-xl bg-primary px-6 py-3 text-sm font-medium text-primary-foreground shadow-lg transition-opacity hover:opacity-90"
+            >
+              Lihat antrean cetak
+            </motion.a>
+          </motion.div>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section
+      id="cetak"
+      className="relative scroll-mt-20 py-20 md:py-28"
+    >
+      <div className="absolute inset-0 mesh-gradient opacity-30 pointer-events-none" />
+
+      <div className="relative mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <motion.div
+          initial={{
+            opacity: 0,
+            y: 16,
+          }}
+          whileInView={{
+            opacity: 1,
+            y: 0,
+          }}
+          viewport={{
+            once: true,
+          }}
+          className="max-w-2xl mb-10 md:mb-14"
+        >
+          <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card/70 backdrop-blur px-3 py-1 text-xs font-medium text-muted-foreground mb-4">
+            <Wand2 className="h-3 w-3 text-[var(--brand-deep)]" />
+            Print Studio
+          </div>
+
+          <h2 className="text-3xl md:text-4xl lg:text-5xl font-semibold tracking-tight text-balance">
+            Upload & atur cetakan
+            <br />
+            <em className="font-display italic text-[var(--brand-deep)] font-normal">
+              dalam satu layar.
+            </em>
+          </h2>
+
+          <p className="mt-4 text-base md:text-lg text-muted-foreground text-pretty">
+            Tarik dokumen Anda, pilih opsi cetak, dan lihat harga update real-time. Tidak perlu login, tidak perlu antri.
+          </p>
+        </motion.div>
+
+        {settings.announcement && (
+          <motion.div
+            initial={{
+              opacity: 0,
+              y: 10,
+            }}
+            animate={{
+              opacity: 1,
+              y: 0,
+            }}
+            transition={{
+              duration: 0.45,
+              delay: 0.1,
+            }}
+            className="mb-6 rounded-2xl border border-[var(--brand)]/20 bg-[var(--brand-soft)]/60 p-4 md:p-5"
+          >
+            <div className="flex items-start gap-3">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-background/80 border border-[var(--brand)]/20">
+                <Megaphone className="h-4 w-4 text-[var(--brand-deep)]" />
+              </div>
+
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[var(--brand-deep)]">
+                    Pengumuman
+                  </span>
+
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--brand)] animate-pulse" />
+                </div>
+
+                <p className="mt-1.5 text-sm leading-6 text-foreground/80">
+                  {settings.announcement}
+                </p>
+              </div>
+            </div>
+          </motion.div>
+        )}
+
+        <motion.a
+          href="/queue"
+          whileHover={{
+            y: -2,
+          }}
+          whileTap={{
+            scale: 0.98,
+          }}
+          className="mb-8 flex items-center justify-between rounded-2xl border border-border bg-card p-4 md:p-5 shadow-sm transition-shadow hover:shadow-md"
+        >
+          <div>
+            <div className="text-sm font-semibold">
+              Cek antrean cetak
+            </div>
+
+            <div className="mt-1 text-xs text-muted-foreground">
+              Lihat status dan urutan dokumen yang sedang diproses.
+            </div>
+          </div>
+
+          <span className="grid h-9 w-9 place-items-center rounded-full bg-primary text-primary-foreground text-lg">
+            â†’
+          </span>
+        </motion.a>
+
+        <div className="grid lg:grid-cols-12 gap-6 lg:gap-8">
+          <div className="lg:col-span-7 space-y-6">
+            <form
+              onSubmit={submit}
+              className="space-y-6"
+            >
+              <div>
+                <div className="flex items-center gap-2 mb-3">
+                  <div className="grid place-items-center h-7 w-7 rounded-lg bg-primary text-primary-foreground">
+                    <span className="text-xs font-bold">
+                      1
+                    </span>
+                  </div>
+
+                  <h3 className="text-sm font-semibold">
+                    Upload Dokumen
+                  </h3>
+                </div>
+
+                <label className="block rounded-2xl border-2 border-dashed border-border bg-card/60 p-8 text-center cursor-pointer hover:border-[var(--brand)] transition">
+                  <Upload className="mx-auto h-8 w-8 text-muted-foreground" />
+
+                  <div className="mt-3 text-sm font-medium">
+                    Tarik file atau klik untuk upload
+                  </div>
+
+                  <div className="mt-2 text-xs text-muted-foreground">
+                    PDF, Word, Excel, PowerPoint, JPG, PNG, WebP, TXT â€” maks.
+                    50MB
+                  </div>
+
+                  <input
+                    type="file"
+                    className="hidden"
+                    accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
+                    multiple
+                    onChange={(e) => {
+                      const selectedFiles = Array.from(e.target.files || []);
+                      setFiles((prev) => [...prev, ...selectedFiles]);
+                      selectedFiles.forEach((f) => choose(f));
+                      e.target.value = "";
+                    }}
+                  />
+
+                  {files.length > 0 && (
+                    <div className="mt-4 space-y-2">
+                      {files.map((f, index) => (
+                        <div
+                          key={`${f.name}-${f.lastModified}-${index}`}
+                          className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background px-3 py-3 text-sm"
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-medium">{f.name}</div>
+                            <div className="text-xs text-muted-foreground">
+                              {filePageCounts[f.name + '-' + f.lastModified + '-' + f.size] ? String(filePageCounts[f.name + '-' + f.lastModified + '-' + f.size]) + ' halaman' : 'Menghitung halaman...'}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFiles((prev) =>
+                                prev.filter((_, i) => i !== index),
+                              );
+                              if (file === f) {
+                                const remaining = files.filter(
+                                  (_, i) => i !== index,
+                                );
+                                setFile(
+                                  remaining[remaining.length - 1] || null,
+                                );
+                                setDetected(null);
+                              }
+                            }}
+                            className="shrink-0 grid h-9 w-9 place-items-center rounded-xl border border-border bg-background text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                            aria-label={`Hapus ${f.name}`}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </label>
+              </div>
+
+              <div className="rounded-2xl border border-border bg-card p-5 md:p-6">
+                <div className="flex items-center gap-2 mb-5">
+                  <div className="grid place-items-center h-7 w-7 rounded-lg bg-primary text-primary-foreground">
+                    <span className="text-xs font-bold">
+                      2
+                    </span>
+                  </div>
+
+                  <h3 className="text-sm font-semibold">
+                    Atur Opsi Cetak
+                  </h3>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <label className="text-sm font-medium">
+                    Nama Pengirim
+
+                    <input
+                      required
+                      value={name}
+                      onChange={(e) =>
+                        setName(
+                          e.target.value
+                        )
+                      }
+                      className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm"
+                      placeholder="Nama untuk pengambilan"
+                    />
+                  </label>
+
+                  <label className="text-sm font-medium">
+                    Nomor HP{" "}
+                    <span className="text-muted-foreground font-normal">
+                      (opsional)
+                    </span>
+
+                    <input
+                      value={phone}
+                      onChange={(e) =>
+                        setPhone(
+                          e.target.value
+                        )
+                      }
+                      className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm"
+                      placeholder="08123456789"
+                      inputMode="tel"
+                    />
+                  </label>
+
+                  <label className="text-sm font-medium">
+                    Media
+
+                    <select
+                      value={media}
+                      onChange={(e) =>
+                        setMedia(
+                          e.target.value
+                        )
+                      }
+                      className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm"
+                    >
+                      <option value="hvs">
+                        Plain paper
+                      </option>
+
+                      <option value="matte">
+                        Matte paper
+                      </option>
+
+                      <option value="premium_glossy">
+                        Premium Glossy
+                      </option>
+
+                      <option value="photo_glossy">
+                        Photo Paper Glossy
+                      </option>
+                    </select>
+                  </label>
+
+                  <label className="text-sm font-medium">
+                    Ukuran
+
+                    <select
+                      value={size}
+                      onChange={(e) =>
+                        setSize(
+                          e.target.value
+                        )
+                      }
+                      className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm"
+                    >
+                      <option>
+                        A4
+                      </option>
+
+                      <option>
+                        F4
+                      </option>
+
+                      <option value="custom">
+                        Custom
+                      </option>
+                    </select>
+                  </label>
+
+                  <label className="text-sm font-medium">
+                    Orientasi
+
+                    <select
+                      value={
+                        orientation
+                      }
+                      onChange={(e) =>
+                        setOrientation(
+                          e.target.value
+                        )
+                      }
+                      className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm"
+                    >
+                      <option value="portrait">
+                        Portrait (Tegak)
+                      </option>
+
+                      <option value="landscape">
+                        Landscape (Mendatar)
+                      </option>
+                    </select>
+                  </label>
+
+                  <label className="text-sm font-medium">
+                    Warna
+
+                    <select
+                      value={color}
+                      onChange={(e) =>
+                        setColor(
+                          e.target.value
+                        )
+                      }
+                      className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm"
+                    >
+                      <option value="bw">
+                        Hitam Putih
+                      </option>
+
+                      <option value="color">
+                        Warna
+                      </option>
+                    </select>
+                  </label>
+                </div>
+
+                <label className="block mt-4 text-sm font-medium">
+                  Halaman yang dicetak
+
+                  <input
+                    value={pages}
+                    onChange={(e) =>
+                      setPages(
+                        e.target.value
+                      )
+                    }
+                    className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm"
+                    placeholder="all atau contoh: 1-3,5,8"
+                  />
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
+                  <label className="text-sm font-medium">
+                    Jumlah Copy
+
+                    <div className="mt-2 flex items-center gap-3">
+                      <button
+                        type="button"
+                        className="h-10 w-10 rounded-lg border"
+                        onClick={() =>
+                          setCopies(
+                            Math.max(
+                              1,
+                              copies - 1
+                            )
+                          )
+                        }
+                      >
+                        âˆ’
+                      </button>
+
+                      <strong>
+                        {copies}
+                      </strong>
+
+                      <button
+                        type="button"
+                        className="h-10 w-10 rounded-lg border"
+                        onClick={() =>
+                          setCopies(
+                            copies + 1
+                          )
+                        }
+                      >
+                        +
+                      </button>
+                    </div>
+                  </label>
+
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={
+                        laminating
+                      }
+                      onChange={(e) =>
+                        setLaminating(
+                          e.target.checked
+                        )
+                      }
+                    />
+
+                    Laminating â€” Rp 5.000 / lembar
+                  </label>
+                </div>
+
+                <label className="block mt-4 text-sm font-medium">
+                  Note / Catatan
+
+                  <textarea
+                    value={note}
+                    onChange={(e) =>
+                      setNote(
+                        e.target.value
+                      )
+                    }
+                    className="mt-2 min-h-24 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm"
+                    placeholder="Contoh: tolong staples 2 lembar..."
+                  />
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                className="w-full rounded-xl bg-primary text-primary-foreground h-12 font-medium shadow-lg"
+              >
+                KIRIM KE ANTREAN
+              </button>
+
+              {message && (
+                <div className="rounded-xl border border-border bg-card p-4 text-sm">
+                  {message}
+                </div>
+              )}
+            </form>
+          </div>
+
+          <div className="lg:col-span-5">
+            <div className="lg:sticky lg:top-24 space-y-4">
+              <div className="rounded-2xl border border-border bg-card p-5 md:p-6">
+                <div className="flex items-center gap-2 mb-5">
+                  <div className="grid place-items-center h-7 w-7 rounded-lg bg-primary text-primary-foreground">
+                    <span className="text-xs font-bold">
+                      3
+                    </span>
+                  </div>
+
+                  <h3 className="text-sm font-semibold">
+                    Ringkasan Harga
+                  </h3>
+                </div>
+
+                <div className="space-y-3 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">
+                      Halaman
+                    </span>
+
+                    <b>
+                      {count}
+                    </b>
+                  </div>
+
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">
+                      Copy
+                    </span>
+
+                    <b>
+                      {copies}
+                    </b>
+                  </div>
+
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">
+                      Harga / lembar
+                    </span>
+
+                    <b>
+                      {money(unit)}
+                    </b>
+                  </div>
+
+                  {laminating && (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">
+                        Laminating
+                      </span>
+
+                      <b>
+                        Rp 5.000
+                      </b>
+                    </div>
+                  )}
+
+                  <div className="border-t border-border pt-4 flex justify-between text-base">
+                    <span>
+                      Total
+                    </span>
+
+                    <strong>
+                      {money(total)}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-border bg-muted/20 p-4">
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  ðŸ’¡ Harga dihitung langsung dari tarif admin dan jumlah halaman yang dipilih.
+                </p>
+              </div>
+
+              {job &&
+                [
+                  "queued",
+                  "claimed",
+                  "printing",
+                ].includes(
+                  String(
+                    job.status
+                  )
+                ) && (
+                  <div className="rounded-2xl border border-border bg-card p-5">
+                    <div className="text-xs text-muted-foreground">
+                      NAMA PENGIRIM
+                    </div>
+
+                    <div className="text-lg font-semibold mt-1">
+                      {
+                        job.sender_name
+                      }
+                    </div>
+
+                    <div className="mt-3 text-sm">
+                      Status:{" "}
+                      <b>
+                        {
+                          statusLabel(
+                            String(
+                              job.status
+                            )
+                          )
+                        }
+                      </b>
+                    </div>
+
+                    <div className="mt-1 text-sm">
+                      ID internal:{" "}
+                      <span className="font-mono">
+                        {job.id}
+                      </span>
+                    </div>
+
+                    <a
+                      href="/queue"
+                      className="mt-4 block text-sm font-medium text-[var(--brand-deep)]"
+                    >
+                      Lihat antrean â†’
+                    </a>
+
+                    {job.chat_token && (
+                      <a
+                        href={
+                          "/chat?job=" +
+                          encodeURIComponent(
+                            String(
+                              job.id
+                            )
+                          )
+                        }
+                        className="mt-3 block text-sm font-medium text-[var(--brand-deep)]"
+                      >
+                        Chat dengan Admin â†’
+                      </a>
+                    )}
+                  </div>
+                )}
+
+              {history.length > 0 && (
+                <div className="rounded-2xl border border-border bg-card p-5">
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="flex items-center gap-2">
+                      <div className="grid place-items-center h-7 w-7 rounded-lg bg-primary text-primary-foreground">
+                        <FileStack className="h-4 w-4" />
+                      </div>
+
+                      <h3 className="text-sm font-semibold">
+                        Riwayat Cetak
+                      </h3>
+
+                      {Object.values(
+                        unread
+                      ).reduce(
+                        (
+                          sum,
+                          value
+                        ) =>
+                          sum +
+                          Number(
+                            value || 0
+                          ),
+                        0
+                      ) > 0 && (
+                        <span
+                          style={{
+                            display:
+                              "inline-flex",
+                            alignItems:
+                              "center",
+                            justifyContent:
+                              "center",
+                            minWidth: 20,
+                            height: 20,
+                            padding:
+                              "0 6px",
+                            borderRadius:
+                              999,
+                            background:
+                              "var(--primary)",
+                            color:
+                              "white",
+                            fontSize: 10,
+                            fontWeight: 800,
+                          }}
+                        >
+                          {Object.values(
+                            unread
+                          ).reduce(
+                            (
+                              sum,
+                              value
+                            ) =>
+                              sum +
+                              Number(
+                                value ||
+                                  0
+                              ),
+                            0
+                          )}
+                        </span>
+                      )}
+                    </div>
+
+                    <span className="text-xs text-muted-foreground">
+                      48 jam
+                    </span>
+                  </div>
+
+                  <div className="space-y-3">
+                    {history.map(
+                      (item: any) => {
+                        const itemUnread =
+                          Number(
+                            unread[
+                              String(
+                                item.id
+                              )
+                            ] || 0
+                          );
+
+                        return (
+                          <div
+                            key={String(
+                              item.id
+                            )}
+                            className="rounded-xl border border-border bg-muted/20 p-4"
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="truncate text-sm font-semibold">
+                                  {item.original_name ||
+                                    item.filename ||
+                                    "Dokumen"}
+                                </div>
+
+                                <div className="mt-1 text-xs text-muted-foreground">
+                                  {item.sender_name ||
+                                    "Tanpa nama"}
+                                </div>
+                              </div>
+
+                              <span className="shrink-0 rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-medium">
+                                {statusLabel(
+                                  String(
+                                    item.status
+                                  )
+                                )}
+                              </span>
+                            </div>
+
+                            <div className="mt-3 text-xs text-muted-foreground">
+                              ID:{" "}
+                              <span className="font-mono">
+                                {item.id}
+                              </span>
+                            </div>
+
+                            {item.chat_token && (
+                              <a
+                                href={
+                                  "/chat?job=" +
+                                  encodeURIComponent(
+                                    String(
+                                      item.id
+                                    )
+                                  )
+                                }
+                                className="mt-3 inline-flex items-center text-sm font-medium text-[var(--brand-deep)]"
+                              >
+                                Chat dengan Admin
+
+                                {itemUnread >
+                                  0 && (
+                                  <span
+                                    style={{
+                                      display:
+                                        "inline-flex",
+                                      alignItems:
+                                        "center",
+                                      justifyContent:
+                                        "center",
+                                      minWidth: 18,
+                                      height: 18,
+                                      marginLeft: 6,
+                                      padding:
+                                        "0 5px",
+                                      borderRadius:
+                                        999,
+                                      background:
+                                        "var(--primary)",
+                                      color:
+                                        "white",
+                                      fontSize: 10,
+                                      fontWeight: 800,
+                                      lineHeight: 1,
+                                    }}
+                                  >
+                                    {itemUnread}
+                                  </span>
+                                )}
+
+                                {" â†’"}
+                              </a>
+                            )}
+                          </div>
+                        );
+                      }
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default PrintStudio;
+
+
+
+
+
+
+

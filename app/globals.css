@@ -11,3 +11,450 @@
 @layer base { *{@apply border-border outline-ring/50} html{scroll-behavior:smooth} body{@apply bg-background text-foreground;font-feature-settings:"ss01","ss02","cv11";-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility} ::selection{background-color:oklch(.68 .13 65 / .25)} }
 @layer utilities { .text-balance{text-wrap:balance}.text-pretty{text-wrap:pretty}.grain{position:relative}.grain::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.025;mix-blend-mode:multiply;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}.mesh-gradient{background-image:radial-gradient(at 12% 18%,oklch(.94 .05 75 / .5) 0,transparent 50%),radial-gradient(at 88% 12%,oklch(.95 .04 90 / .4) 0,transparent 50%),radial-gradient(at 50% 92%,oklch(.93 .04 60 / .35) 0,transparent 50%)} }
 @keyframes marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}.animate-marquee{animation:marquee 30s linear infinite}@keyframes pulse-slow{0%,100%{opacity:1}50%{opacity:.6}}.animate-pulse-slow{animation:pulse-slow 3s ease-in-out infinite}@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}.animate-float{animation:float 6s ease-in-out infinite}
+/* ADMIN DASHBOARD */
+.admin-container {
+  min-height: 100vh;
+  padding: 2rem 1rem 4rem;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.admin-card {
+  width: min(520px, 100%);
+  margin: 0 auto;
+  padding: 2rem;
+  background: var(--card);
+  color: var(--card-foreground);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 0.25rem);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.04);
+}
+
+.admin-card.wide {
+  width: min(1180px, 100%);
+}
+
+.admin-card h1,
+.admin-card h2,
+.admin-card h3 {
+  letter-spacing: -0.025em;
+}
+
+.admin-card h1 {
+  margin: 0.25rem 0 0;
+  font-size: 2rem;
+  font-weight: 700;
+}
+
+.admin-card h2 {
+  margin: 0 0 1rem;
+  font-size: 1.25rem;
+  font-weight: 650;
+}
+
+.admin-card small {
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+}
+
+.admin-card input,
+.admin-card select,
+.admin-card textarea {
+  width: 100%;
+  margin-top: 0.45rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--input);
+  border-radius: 0.6rem;
+  background: var(--background);
+  color: var(--foreground);
+  outline: none;
+  font: inherit;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.admin-card input:focus,
+.admin-card select:focus,
+.admin-card textarea:focus {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 18%, transparent);
+}
+
+.admin-card textarea {
+  resize: vertical;
+  min-height: 100px;
+}
+
+.admin-card button {
+  border: 0;
+  border-radius: 0.6rem;
+  padding: 0.65rem 0.9rem;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.15s, transform 0.15s;
+}
+
+.admin-card button:hover {
+  opacity: 0.9;
+}
+
+.admin-card button:active {
+  transform: translateY(1px);
+}
+
+.admin-card button.secondary {
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+  border: 1px solid var(--border);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.stats > div {
+  padding: 1rem;
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+}
+
+.stats strong {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 1.35rem;
+  line-height: 1.2;
+  font-weight: 700;
+}
+
+.settings-panel {
+  padding: 1.25rem;
+  margin-bottom: 1.25rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+}
+
+.grid {
+  display: grid;
+  gap: 0.8rem;
+  margin-bottom: 0.8rem;
+}
+
+.grid.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.grid label,
+.settings-panel > label {
+  display: block;
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.muted {
+  margin: 0.9rem 0 0;
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.message {
+  margin-top: 1rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background: var(--secondary);
+  color: var(--foreground);
+  font-size: 0.875rem;
+}
+
+.queue-actions {
+  margin-bottom: 1.25rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  background: var(--secondary);
+}
+
+.jobs {
+  margin-top: 1.25rem;
+}
+
+.jobs > h2 {
+  margin-bottom: 0.75rem;
+}
+
+.job {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.25rem;
+  padding: 1.1rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: var(--card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.03);
+}
+
+.job > div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+
+.job > div:first-child > strong {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-size: 1rem;
+}
+
+.job > div:first-child > div:not(.job-settings):not(.note) {
+  color: var(--muted-foreground);
+  font-size: 0.82rem;
+}
+
+.job-settings {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem 0.8rem;
+  margin-top: 0.8rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--border);
+}
+
+.job-settings span {
+  color: var(--muted-foreground);
+  font-size: 0.76rem;
+}
+
+.job-settings b {
+  color: var(--foreground);
+}
+
+.job-right {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.45rem;
+  width: 155px;
+  flex-shrink: 0;
+}
+
+.status {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 30px;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--secondary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.manual-processing {
+  display: block;
+  padding: 0.35rem 0.5rem;
+  border-radius: 0.45rem;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.note {
+  margin-top: 0.75rem;
+  padding: 0.7rem;
+  border-radius: 0.55rem;
+  background: var(--brand-soft);
+  color: var(--foreground);
+  font-size: 0.8rem;
+}
+
+.alarm {
+  margin-bottom: 1.25rem;
+  padding: 1rem;
+  border: 1px solid var(--accent-foreground);
+  border-radius: 0.8rem;
+  background: var(--brand-soft);
+}
+
+.alarm > b {
+  display: block;
+  margin-bottom: 0.25rem;
+}
+
+.alarm > span {
+  display: block;
+  margin-bottom: 0.8rem;
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+}
+
+.alarm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.alarm-row span {
+  font-size: 0.8rem;
+}
+
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgb(0 0 0 / 0.35);
+}
+
+.modal > div {
+  width: min(500px, 100%);
+  padding: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--card);
+  box-shadow: 0 20px 60px rgb(0 0 0 / 0.18);
+}
+
+.modal h2 {
+  margin-top: 0;
+}
+
+.modal button {
+  margin-top: 0.75rem;
+  margin-right: 0.45rem;
+}
+
+.chat {
+  margin-top: 1.25rem;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+  background: var(--card);
+}
+
+.chat-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-height: 350px;
+  overflow-y: auto;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  background: var(--secondary);
+}
+
+.bubble {
+  max-width: 80%;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.7rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+
+.bubble.admin {
+  align-self: flex-end;
+}
+
+.bubble small {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.65rem;
+}
+
+.chat-send {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.chat-send input {
+  margin-top: 0;
+  flex: 1;
+}
+
+@media (max-width: 800px) {
+  .stats,
+  .grid.three,
+  .job-settings {
+    grid-template-columns: 1fr;
+  }
+
+  .job {
+    flex-direction: column;
+  }
+
+  .job-right {
+    width: 100%;
+  }
+
+  .alarm-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .header {
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 520px) {
+  .admin-container {
+    padding: 1rem 0.75rem 2rem;
+  }
+
+  .admin-card {
+    padding: 1.25rem;
+  }
+
+  .header {
+    flex-direction: column;
+  }
+
+  .actions {
+    width: 100%;
+  }
+
+  .actions button {
+    width: 100%;
+  }
+
+  .chat-send {
+    flex-wrap: wrap;
+  }
+}

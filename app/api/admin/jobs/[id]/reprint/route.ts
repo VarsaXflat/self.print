@@ -1,4 +1,233 @@
 import { NextResponse } from "next/server";
-import { adminOk, jobsPath } from "../../../_util";
-import { readFile, writeFile } from "fs/promises";
-export async function POST(req: Request,{params}:{params:{id:string}}){if(!await adminOk(req))return NextResponse.json({error:"Unauthorized"},{status:401});const p=jobsPath(params.id);const original=JSON.parse(await readFile(p,"utf8"));const b=await req.json();const pages=String(b.pages||"all");const j={...original,id:`${Date.now()}-reprint`,original_job_id:original.id,pages,status:"queued",status_detail:`Cetak ulang halaman ${pages}`,paper_alert_pending:false,paper_verified:true,created_at:new Date().toISOString(),updated_at:new Date().toISOString()};await writeFile(jobsPath(j.id),JSON.stringify(j,null,2));return NextResponse.json(j)}
+import { randomBytes } from "crypto";
+import { adminOk } from "../../../_util";
+import { getSupabase } from "@/lib/supabase-server";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+export async function POST(
+  req: Request,
+  { params }: { params: { id: string } }
+) {
+  if (!(await adminOk(req))) {
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401 }
+    );
+  }
+
+  try {
+    const body = await req.json();
+
+    const pages =
+      String(body.pages || "all");
+
+    const now =
+      new Date().toISOString();
+
+    const supabase =
+      getSupabase();
+
+    const {
+      data: original,
+      error: getError,
+    } = await supabase
+      .from("jobs")
+      .select("*")
+      .eq("id", params.id)
+      .maybeSingle();
+
+    if (getError) {
+      throw getError;
+    }
+
+    if (!original) {
+      return NextResponse.json(
+        {
+          error:
+            "Job tidak ditemukan.",
+        },
+        { status: 404 }
+      );
+    }
+
+    const allowedStatuses = new Set([
+      "completed",
+      "failed",
+      "cancelled",
+    ]);
+
+    if (
+      !allowedStatuses.has(
+        original.status
+      )
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            `Job dengan status "${original.status}" ` +
+            `belum dapat dicetak ulang.`,
+        },
+        { status: 409 }
+      );
+    }
+
+    const newId =
+      `${Date.now()}-reprint`;
+
+    const chatToken =
+      randomBytes(32).toString("hex");
+
+    const reprintJob = {
+      id: newId,
+
+      sender_name:
+        original.sender_name,
+
+      sender_phone:
+        original.sender_phone,
+
+      original_name:
+        original.original_name,
+
+      stored_name:
+        original.stored_name,
+
+      media:
+        original.media,
+
+      size:
+        original.size,
+
+      orientation:
+        original.orientation,
+
+      pages,
+
+      copies:
+        original.copies,
+
+      color:
+        original.color,
+
+      note:
+        original.note,
+
+      laminating:
+        original.laminating,
+
+      status:
+        "queued",
+
+      selected_pages:
+        original.selected_pages,
+
+      detected_pages:
+        original.detected_pages,
+
+      sheets_per_copy:
+        original.sheets_per_copy,
+
+      total_sheets:
+        original.total_sheets,
+
+      price_per_sheet:
+        original.price_per_sheet,
+
+      total_price:
+        original.total_price,
+
+      ext:
+        original.ext,
+
+      chat_token:
+        chatToken,
+
+      status_detail:
+        `Cetak ulang halaman ${pages}`,
+
+      laminating_price_per_sheet:
+        original.laminating_price_per_sheet || 0,
+
+      custom_size:
+        original.custom_size,
+
+      manual_processing:
+        false,
+
+      native_settings:
+        original.native_settings,
+
+      paper_alert_pending:
+        false,
+
+      paper_verified:
+        true,
+
+      filename:
+        original.filename,
+
+      storage_path:
+        original.storage_path,
+
+      original_job_id:
+        original.id,
+
+      admin_hidden:
+        false,
+
+      history_expires_at:
+        null,
+
+      consumer_last_read_at:
+        null,
+
+      admin_last_read_at:
+        null,
+
+      deleted_at:
+        null,
+
+      consumer_device_token:
+        original.consumer_device_token,
+
+      agent_id:
+        null,
+
+      created_at:
+        now,
+
+      updated_at:
+        now,
+    };
+
+    const {
+      data,
+      error: insertError,
+    } = await supabase
+      .from("jobs")
+      .insert(reprintJob)
+      .select("*")
+      .single();
+
+    if (insertError) {
+      throw insertError;
+    }
+
+    return NextResponse.json(data);
+  } catch (error) {
+    console.error(
+      "SUPABASE REPRINT ERROR:",
+      error
+    );
+
+    return NextResponse.json(
+      {
+        error:
+          "Gagal membuat cetak ulang.",
+      },
+      { status: 500 }
+    );
+  }
+}

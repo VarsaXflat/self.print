@@ -1,161 +1,1441 @@
 "use client";
-import {useEffect,useMemo,useRef,useState} from "react";
-const money=(n:number)=>`Rp ${Number(n||0).toLocaleString("id-ID")}`;const mediaLabel=(m:any)=>({
-  hvs:"Plain paper",
-  matte:"Matte paper",
-  premium_glossy:"Premium Glossy",
-  photo_glossy:"Photo Paper Glossy"
-}[m]||m||"-");
-export default function AdminPage(){const[pin,setPin]=useState("");const[ok,setOk]=useState(false);const[message,setMessage]=useState("");const[jobs,setJobs]=useState<any[]>([]);const[settings,setSettings]=useState<any>({defaultPaper:"A4",prices:{hvs:500,color:1000,other:1000},maintenance:false,printer:{name:"",paperSizes:[]}});const[printer,setPrinter]=useState<any>({name:"",paperSizes:[]});const[reprint,setReprint]=useState<any>(null);const[priceDraft,setPriceDraft]=useState<any>({hvs:500,matte:1000,other:1000});const[priceEditing,setPriceEditing]=useState(false);
-  const[announcementEditing,setAnnouncementEditing]=useState(false);
-  const announcementEditingRef=useRef(false);const priceEditingRef=useRef(false);const[pages,setPages]=useState("all");const[chatJob,setChatJob]=useState("");const[chat,setChat]=useState<any[]>([]);const[msg,setMsg]=useState("");const[audioOn,setAudioOn]=useState(false);const audio=useRef<any>(null);
- const login=async()=>{
+
+import { useEffect, useMemo, useRef, useState } from "react";
+
+const money = (n: number) =>
+  `Rp ${Number(n || 0).toLocaleString("id-ID")}`;
+
+const mediaLabel = (m: any) =>
+  ({
+    hvs: "Plain paper",
+    matte: "Matte paper",
+    premium_glossy: "Premium Glossy",
+    photo_glossy: "Photo Paper Glossy",
+  }[m] || m || "-");
+
+export default function AdminPage() {
+  const [pin, setPin] = useState("");
+  const [ok, setOk] = useState(false);
+  const [message, setMessage] = useState("");
+  const [jobs, setJobs] = useState<any[]>([]);
+  const [settings, setSettings] = useState<any>({
+    defaultPaper: "A4",
+    prices: { hvs: 500, color: 1000, other: 1000 },
+    maintenance: false,
+    printer: { name: "", paperSizes: [] },
+  });
+  const [printer, setPrinter] = useState<any>({
+    name: "",
+    paperSizes: [],
+  });
+  const [reprint, setReprint] = useState<any>(null);
+  const [priceDraft, setPriceDraft] = useState<any>({
+    hvs: 500,
+    matte: 1000,
+    other: 1000,
+  });
+  const [priceEditing, setPriceEditing] = useState(false);
+  const [announcementEditing, setAnnouncementEditing] =
+    useState(false);
+  const announcementEditingRef = useRef(false);
+  const priceEditingRef = useRef(false);
+  const [pages, setPages] = useState("all");
+  const [chatJob, setChatJob] = useState("");
+  const [chat, setChat] = useState<any[]>([]);
+  const [msg, setMsg] = useState("");
+  const [audioOn, setAudioOn] = useState(false);
+  const audio = useRef<any>(null);
+
+  const login = async () => {
     setMessage("");
-    const r=await fetch("/api/admin/settings",{
-      headers:{"x-admin-pin":pin},
-      cache:"no-store"
+
+    const r = await fetch("/api/admin/settings", {
+      headers: {
+        "x-admin-pin": pin,
+      },
+      cache: "no-store",
     });
-    if(r.ok){
-      setOk(true); setAudioOn(true);
+
+    if (r.ok) {
+      setOk(true);
+      setAudioOn(true);
       return;
     }
+
     setOk(false);
     setMessage("PIN administrator salah.");
   };
-  const load=async()=>{
-  if(!ok)return;
-  const h={"x-admin-pin":pin};
 
-  try{
-    const r=await fetch("/api/admin/jobs",{headers:h,cache:"no-store"});
-    if(r.ok)setJobs(await r.json());
+  const load = async () => {
+    if (!ok) return;
 
-    const s=await fetch("/api/admin/settings",{headers:h,cache:"no-store"});
-    if(s.ok){
-      const data=await s.json();
+    const h = {
+      "x-admin-pin": pin,
+    };
 
-      setSettings((prev:any)=>({
-        ...prev,
-        maintenance:data.maintenance,
-        defaultPaper:data.defaultPaper,
-        defaultMedia:data.defaultMedia,
-        announcement:announcementEditingRef.current ? prev.announcement : (data.announcement || prev.announcement || String())
-      }));
-
-      // HANYA sinkronkan harga ketika tidak sedang diedit.
-      if(!priceEditingRef.current){
-        setPriceDraft(data.prices||{hvs:500,color:1000,other:1000});
-      }
-    }
-
-    const p=await fetch("/api/admin/printer",{headers:h,cache:"no-store"});
-    if(p.ok)setPrinter(await p.json());
-  }catch{}
-};
- useEffect(()=>{if(ok){load();const t=setInterval(load,2000);return()=>clearInterval(t)}},[ok]);
- const alertJobs=useMemo(()=>jobs.filter(j=>j.paper_alert_pending&&!j.paper_verified),[jobs]);
- useEffect(()=>{
-  if(!alertJobs.length){
-    if(audio.current && audio.current.interval){
-      clearInterval(audio.current.interval);
-      audio.current.interval=null;
-    }
-    return;
-  }
-
-  const beep=()=>{
-    try{
-      const C=window.AudioContext || (window as any).webkitAudioContext;
-      if(!C)return;
-
-      const c=audio.current?.context || new C();
-      if(!audio.current)audio.current={context:c,interval:null};
-
-      if(c.state==="suspended")c.resume();
-
-      const o=c.createOscillator();
-      const g=c.createGain();
-      o.frequency.value=880;
-      g.gain.value=.08;
-      o.connect(g);
-      g.connect(c.destination);
-      o.start();
-      o.stop(c.currentTime+.25);
-    }catch{}
-  };
-
-  beep();
-
-  if(!audio.current?.interval){
-    audio.current=audio.current||{};
-    audio.current.interval=setInterval(beep,800);
-  }
-
-  return()=>{
-    if(audio.current?.interval){
-      clearInterval(audio.current.interval);
-      audio.current.interval=null;
-    }
-  };
-},[alertJobs.length]);
- useEffect(()=>{if(!chatJob)return;const p=async()=>{const r=await fetch(`/api/chat?job=${chatJob}`);if(r.ok)setChat((await r.json()).messages||[])};p();const t=setInterval(p,1500);return()=>clearInterval(t)},[chatJob]);
- async function save(body:any){
-    try{
-      const r=await fetch("/api/admin/settings",{
-        method:"POST",
-        headers:{"Content-Type":"application/json","x-admin-pin":pin},
-        body:JSON.stringify(body)
+    try {
+      const r = await fetch("/api/admin/jobs", {
+        headers: h,
+        cache: "no-store",
       });
-      if(r.status===401){
+
+      if (r.ok) {
+        const data = await r.json();
+        setJobs(Array.isArray(data) ? data : []);
+      }
+
+      const s = await fetch("/api/admin/settings", {
+        headers: h,
+        cache: "no-store",
+      });
+
+      if (s.ok) {
+        const data = await s.json();
+
+        setSettings((prev: any) => ({
+          ...prev,
+          maintenance: data.maintenance,
+          defaultPaper: data.defaultPaper,
+          defaultMedia: data.defaultMedia,
+          announcement: announcementEditingRef.current
+            ? prev.announcement
+            : data.announcement ||
+              prev.announcement ||
+              String(),
+        }));
+
+        if (!priceEditingRef.current) {
+          setPriceDraft(
+            data.prices || {
+              hvs: 500,
+              color: 1000,
+              other: 1000,
+            }
+          );
+        }
+      }
+
+      const p = await fetch("/api/admin/printer", {
+        headers: h,
+        cache: "no-store",
+      });
+
+      if (p.ok) {
+        setPrinter(await p.json());
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (ok) {
+      load();
+
+      const t = setInterval(load, 2000);
+
+      return () => clearInterval(t);
+    }
+  }, [ok]);
+
+  const alertJobs = useMemo(
+    () =>
+      jobs.filter(
+        (j) =>
+          j.paper_alert_pending &&
+          !j.paper_verified
+      ),
+    [jobs]
+  );
+
+  const totalUnread = useMemo(
+    () =>
+      jobs.reduce(
+        (sum, j) => sum + Number(j.unread || 0),
+        0
+      ),
+    [jobs]
+  );
+
+  useEffect(() => {
+    if (!alertJobs.length) {
+      if (audio.current && audio.current.interval) {
+        clearInterval(audio.current.interval);
+        audio.current.interval = null;
+      }
+
+      return;
+    }
+
+    const beep = () => {
+      try {
+        const C =
+          window.AudioContext ||
+          (window as any).webkitAudioContext;
+
+        if (!C) return;
+
+        const c =
+          audio.current?.context || new C();
+
+        if (!audio.current) {
+          audio.current = {
+            context: c,
+            interval: null,
+          };
+        }
+
+        if (c.state === "suspended") c.resume();
+
+        const o = c.createOscillator();
+        const g = c.createGain();
+
+        o.frequency.value = 880;
+        g.gain.value = 0.08;
+
+        o.connect(g);
+        g.connect(c.destination);
+
+        o.start();
+        o.stop(c.currentTime + 0.25);
+      } catch {}
+    };
+
+    beep();
+
+    if (!audio.current?.interval) {
+      audio.current = audio.current || {};
+
+      audio.current.interval = setInterval(
+        beep,
+        800
+      );
+    }
+
+    return () => {
+      if (audio.current?.interval) {
+        clearInterval(audio.current.interval);
+        audio.current.interval = null;
+      }
+    };
+  }, [alertJobs.length]);
+
+  useEffect(() => {
+    if (!chatJob) return;
+
+    const p = async () => {
+      const r = await fetch(
+        `/api/chat?job=${chatJob}`,
+        {
+          headers: {
+            "x-admin-pin": pin,
+          },
+          cache: "no-store",
+        }
+      );
+
+      if (r.ok) {
+        setChat(
+          (await r.json()).messages || []
+        );
+      }
+    };
+
+    p();
+
+    const t = setInterval(p, 1500);
+
+    return () => clearInterval(t);
+  }, [chatJob, pin]);
+
+  async function save(body: any) {
+    try {
+      const r = await fetch(
+        "/api/admin/settings",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-admin-pin": pin,
+          },
+          body: JSON.stringify(body),
+        }
+      );
+
+      if (r.status === 401) {
         setOk(false);
-        setMessage("PIN administrator salah atau sudah berubah.");
+        setMessage(
+          "PIN administrator salah atau sudah berubah."
+        );
         return false;
       }
-      if(!r.ok){
-        setMessage("Gagal menyimpan pengaturan.");
+
+      if (!r.ok) {
+        setMessage(
+          "Gagal menyimpan pengaturan."
+        );
         return false;
       }
-      const data=await r.json();
+
+      const data = await r.json();
+
       setSettings(data);
-      if(body.prices){
-        setPriceDraft(data.prices||body.prices);
+
+      if (body.prices) {
+        setPriceDraft(
+          data.prices || body.prices
+        );
       }
-      setMessage("Pengaturan berhasil disimpan.");
+
+      setMessage(
+        "Pengaturan berhasil disimpan."
+      );
+
       return true;
-    }catch{
-      setMessage("Gagal menyimpan pengaturan.");
+    } catch {
+      setMessage(
+        "Gagal menyimpan pengaturan."
+      );
       return false;
     }
   }
-async function verify(id:string){await fetch(`/api/admin/jobs/${id}/verify`,{method:"POST",headers:{"x-admin-pin":pin}});load()}
- async function clearQueue(){if(!confirm("Bersihkan semua antrean konsumen yang masih menunggu?"))return;try{const r=await fetch("/api/admin/jobs/clear-queue",{method:"POST",headers:{"x-admin-pin":pin}});const d=await r.json().catch(()=>({}));if(!r.ok){setMessage(d.error||"Gagal membersihkan antrean.");return}setMessage(`Antrean dibersihkan: ${d.cleared||0} job, ${d.filesCleared||0} file.`);await load()}catch{setMessage("Gagal membersihkan antrean.")}}
-async function deleteJobs(mode:string){const label=mode==="all"?"SEMUA job yang bisa dihapus":"job yang sudah selesai, dibatalkan, atau gagal";if(!confirm(`Hapus ${label}?\n\nJob yang sedang dicetak/diklaim dan proses manual tetap aman.`))return;try{const r=await fetch("/api/admin/jobs/clear-queue",{method:"POST",headers:{"Content-Type":"application/json","x-admin-pin":pin},body:JSON.stringify({mode})});const d=await r.json().catch(()=>({}));if(!r.ok){setMessage(d.error||"Gagal menghapus job.");return}setMessage(`Berhasil menghapus ${d.cleared||0} job dan ${d.filesCleared||0} file.`);await load()}catch{setMessage("Gagal menghapus job.")}}
-async function cancel(id:string){await fetch(`/api/admin/jobs/${id}/cancel`,{method:"POST",headers:{"x-admin-pin":pin}});load()}
- async function doReprint(id:string){await fetch(`/api/admin/jobs/${id}/reprint`,{method:"POST",headers:{"Content-Type":"application/json","x-admin-pin":pin},body:JSON.stringify({pages})});setReprint(null);setPages("all");load()}
- async function downloadManualFile(id:string,name:string){try{const r=await fetch(`/api/admin/jobs/${id}/file`,{headers:{"x-admin-pin":pin},cache:"no-store"});if(!r.ok){setMessage("Gagal mengambil file manual.");return}const blob=await r.blob();const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=name;a.click();URL.revokeObjectURL(url)}catch{setMessage("Gagal mengambil file manual.")}}
-  async function manualStatus(id:string,action:string){await fetch(`/api/admin/jobs/${id}/manual`,{method:"POST",headers:{"Content-Type":"application/json","x-admin-pin":pin},body:JSON.stringify({action})});load()}
-  async function sendChat(){if(!chatJob||!msg.trim())return;await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({job:chatJob,from:"admin",message:msg})});setMsg("")}
- if(!ok)return <main className="admin-container"><section className="admin-card"><h1>Print Stand Admin</h1><p>Masukkan PIN administrator.</p><input type="password" placeholder="PIN" value={pin} onChange={e=>setPin(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")login()}}/><button onClick={login}>MASUK</button>{message&&<div className="message">{message}</div>}</section></main>;
- return <main className="admin-container"><section className="admin-card wide"><div className="header"><div><small>PRINT STAND</small><h1>Dashboard Admin</h1></div><div className="actions"><button onClick={load}>Refresh</button></div></div>
- {alertJobs.length>0&&<div className="alarm"><b>⚠️ KERTAS PERLU VERIFIKASI ({alertJobs.length})</b><span>Suara akan berbunyi terus sampai diverifikasi.</span>{alertJobs.map(j=><div className="alarm-row" key={j.id}><span>{j.sender_name||"Konsumen"} Â· HP: {j.sender_phone||"-"} Â· {j.original_name} Â· {mediaLabel(j.media)} Â· {j.size}</span><button onClick={()=>verify(j.id)}>Kertas sudah diganti / Verifikasi</button></div>)}</div>}
- <div className="stats"><div><small>ANTREAN AKTIF</small><strong>{jobs.filter(j=>["queued","claimed","printing"].includes(j.status)).length}</strong></div><div><small>TOTAL JOB</small><strong>{jobs.length}</strong></div><div><small>PRINTER</small><strong>{printer.name||"Windows default"}</strong></div></div>
- <div className="settings-panel"><h2>Pengaturan sistem</h2><div className="grid three"><label>Default media<select value={settings.defaultMedia||"hvs"} onChange={e=>save({defaultMedia:e.target.value})}><option value="hvs">HVS</option><option value="other">Kertas lain</option></select></label><label>Default ukuran<select value={settings.defaultPaper||"A4"} onChange={e=>save({defaultPaper:e.target.value})}><option>A4</option><option>F4</option></select></label><label>Maintenance<select value={settings.maintenance?"on":"off"} onChange={e=>save({maintenance:e.target.value==="on"})}><option value="off">Buka</option><option value="on">Tutup semua aktivitas konsumen</option></select></label></div><div className="grid three"><label>Harga HVS / lembar<input type="number" value={priceDraft.hvs} onFocus={()=>{setPriceEditing(true);priceEditingRef.current=true;}} onChange={e=>setPriceDraft((p:any)=>({...p,hvs:Number(e.target.value)}))}/></label><label>Harga Matte paper / lembar<input type="number" value={priceDraft.matte} onFocus={()=>{setPriceEditing(true);priceEditingRef.current=true;}} onChange={e=>setPriceDraft((p:any)=>({...p,matte:Number(e.target.value)}))}/></label><label>Harga kertas lain / lembar<input type="number" value={priceDraft.other} onFocus={()=>{setPriceEditing(true);priceEditingRef.current=true;}} onChange={e=>setPriceDraft((p:any)=>({...p,other:Number(e.target.value)}))}/></label></div><button onClick={async()=>{const saved=await save({prices:priceDraft});if(saved){setPriceEditing(false);priceEditingRef.current=false;}}}>Simpan tarif</button><p className="muted">Printer terdeteksi: <b>{printer.name||"Windows default"}</b>. Kertas dari driver: {(printer.paperSizes||[]).join(", ")||"belum dikirim agent"}</p><div style={{marginTop:16}}><label>Pengumuman untuk konsumen<textarea value={settings.announcement||""} onFocus={()=>{setAnnouncementEditing(true);announcementEditingRef.current=true;}} onChange={e=>setSettings((x:any)=>({...x,announcement:e.target.value}))} placeholder="Tulis pengumuman untuk konsumen..." rows={4}/></label><button onClick={async()=>{const saved=await save({announcement:settings.announcement||""});if(saved){setAnnouncementEditing(false);announcementEditingRef.current=false;}}}>Simpan pengumuman</button></div></div>
-  <div className="queue-actions"><span style={{display:"block",marginBottom:8,fontWeight:600}}>Pengelolaan antrean:</span><button className="secondary" onClick={()=>deleteJobs("all")}>Hapus semua</button><button className="secondary" onClick={()=>deleteJobs("completed")} style={{marginLeft:6}}>Hanya hapus yang selesai</button></div>
-<div className="jobs"><h2>Antrean konsumen</h2>{jobs.map(j=><div className="job" key={j.id}><div><strong>{j.sender_name||"Konsumen"}</strong><div>HP: {j.sender_phone||"-"}</div><div>{j.original_name}</div><div className="job-settings"><span>Halaman dokumen: <b>{j.detected_pages||1}</b></span><span>Halaman dicetak: <b>{j.pages||"all"}</b></span><span>Halaman dipilih: <b>{j.selected_pages||j.pages||"all"}</b></span><span>Jumlah copy: <b>{j.copies||1}</b></span><span>Total lembar: <b>{j.total_sheets||0}</b></span><span>Kertas: <b>{mediaLabel(j.media)}</b></span><span>Ukuran: <b>{j.size||"-"}</b></span><span>Warna: <b>{j.color||"-"}</b></span><span>Laminating: <b>{j.laminating?"Ya":"Tidak"}</b></span><span>Format asli: <b>{j.native_settings===undefined?"-":(j.native_settings?"Ya":"Tidak")}</b></span><span>Harga/lembar: <b>{money(j.price_per_sheet)}</b></span><span>Biaya laminating/lembar: <b>{money(j.laminating_price_per_sheet)}</b></span><span>Total harga: <b>{money(j.total_price)}</b></span></div>{j.note&&<div className="note">Note: {j.note}</div>}</div><div className="job-right"><span className={`status ${j.status}`}>{j.status}</span>{j.paper_alert_pending&&!j.paper_verified&&<button onClick={()=>verify(j.id)}>Verifikasi kertas</button>}<button onClick={()=>{setReprint(j);setPages(j.pages||"all")}}>Cetak ulang</button><button onClick={()=>setChatJob(j.id)}>Chat</button>{j.manual_processing&&<><span className="manual-processing">PROSES MANUAL</span><button className="secondary" onClick={()=>downloadManualFile(j.id,j.original_name)}>Download file</button><button onClick={()=>manualStatus(j.id,"claimed")}>Diproses</button><button onClick={()=>manualStatus(j.id,"printing")}>Dicetak</button><button onClick={()=>manualStatus(j.id,"complete")}>Selesai</button><button onClick={()=>manualStatus(j.id,"failed")}>Gagal</button></>}{["queued","claimed"].includes(j.status)&&<button onClick={()=>cancel(j.id)}>Batal</button>}</div></div>)}</div>
- {reprint&&<div className="modal"><div><h2>Cetak ulang #{reprint.id}</h2><p>{reprint.original_name}</p><label>Halaman<input value={pages} onChange={e=>setPages(e.target.value)} placeholder="all / 1-3,5"/></label><button onClick={()=>doReprint(reprint.id)}>Buat cetak ulang</button><button className="secondary" onClick={()=>setReprint(null)}>Batal</button></div></div>}
- {chatJob&&<div className="chat admin-chat"><h2>Chat #{chatJob}</h2><div className="chat-box">{chat.map((m,i)=><div key={i} className={`bubble ${m.from}`}>{m.message}<small>{new Date(m.at).toLocaleTimeString("id-ID")}</small></div>)}</div><div className="chat-send"><input value={msg} onChange={e=>setMsg(e.target.value)} placeholder="Balas konsumen..."/><button onClick={sendChat}>Kirim</button><button className="secondary" onClick={()=>setChatJob("")}>Tutup</button></div></div>}
- </section></main>}
 
+  async function verify(id: string) {
+    await fetch(
+      `/api/admin/jobs/${id}/verify`,
+      {
+        method: "POST",
+        headers: {
+          "x-admin-pin": pin,
+        },
+      }
+    );
 
+    load();
+  }
 
+  async function clearQueue() {
+    if (
+      !confirm(
+        "Bersihkan semua antrean konsumen yang masih menunggu?"
+      )
+    )
+      return;
 
+    try {
+      const r = await fetch(
+        "/api/admin/jobs/clear-queue",
+        {
+          method: "POST",
+          headers: {
+            "x-admin-pin": pin,
+          },
+        }
+      );
 
+      const d = await r
+        .json()
+        .catch(() => ({}));
 
+      if (!r.ok) {
+        setMessage(
+          d.error ||
+            "Gagal membersihkan antrean."
+        );
+        return;
+      }
 
+      setMessage(
+        `Antrean dibersihkan: ${
+          d.cleared || 0
+        } job, ${
+          d.filesCleared || 0
+        } file.`
+      );
 
+      await load();
+    } catch {
+      setMessage(
+        "Gagal membersihkan antrean."
+      );
+    }
+  }
 
+  async function deleteJobs(mode: string) {
+    const label =
+      mode === "all"
+        ? "SEMUA job yang bisa dihapus"
+        : "job yang sudah selesai, dibatalkan, atau gagal";
 
+    if (
+      !confirm(
+        `Hapus ${label}?\n\nJob yang sedang dicetak/diklaim dan proses manual tetap aman.`
+      )
+    )
+      return;
 
+    try {
+      const r = await fetch(
+        "/api/admin/jobs/clear-queue",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type":
+              "application/json",
+            "x-admin-pin": pin,
+          },
+          body: JSON.stringify({ mode }),
+        }
+      );
 
+      const d = await r
+        .json()
+        .catch(() => ({}));
 
+      if (!r.ok) {
+        setMessage(
+          d.error || "Gagal menghapus job."
+        );
+        return;
+      }
 
+      setMessage(
+        `Berhasil menghapus ${
+          d.cleared || 0
+        } job dan ${
+          d.filesCleared || 0
+        } file.`
+      );
+
+      await load();
+    } catch {
+      setMessage("Gagal menghapus job.");
+    }
+  }
+
+  async function cancel(id: string) {
+    await fetch(
+      `/api/admin/jobs/${id}/cancel`,
+      {
+        method: "POST",
+        headers: {
+          "x-admin-pin": pin,
+        },
+      }
+    );
+
+    load();
+  }
+
+  async function doReprint(id: string) {
+    await fetch(
+      `/api/admin/jobs/${id}/reprint`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type":
+            "application/json",
+          "x-admin-pin": pin,
+        },
+        body: JSON.stringify({ pages }),
+      }
+    );
+
+    setReprint(null);
+    setPages("all");
+    load();
+  }
+
+  async function downloadManualFile(
+    id: string,
+    name: string
+  ) {
+    try {
+      const r = await fetch(
+        `/api/admin/jobs/${id}/file`,
+        {
+          headers: {
+            "x-admin-pin": pin,
+          },
+          cache: "no-store",
+        }
+      );
+
+      if (!r.ok) {
+        setMessage(
+          "Gagal mengambil file manual."
+        );
+        return;
+      }
+
+      const blob = await r.blob();
+      const url =
+        URL.createObjectURL(blob);
+      const a =
+        document.createElement("a");
+
+      a.href = url;
+      a.download = name;
+      a.click();
+
+      URL.revokeObjectURL(url);
+    } catch {
+      setMessage(
+        "Gagal mengambil file manual."
+      );
+    }
+  }
+
+  async function manualStatus(
+    id: string,
+    action: string
+  ) {
+    await fetch(
+      `/api/admin/jobs/${id}/manual`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type":
+            "application/json",
+          "x-admin-pin": pin,
+        },
+        body: JSON.stringify({ action }),
+      }
+    );
+
+    load();
+  }
+
+  async function sendChat() {
+    const message = msg.trim();
+
+    if (!chatJob || !message) return;
+
+    setMsg("");
+
+    setChat((prev) => [
+      ...prev,
+      {
+        from: "admin",
+        message,
+        at: new Date().toISOString(),
+      },
+    ]);
+
+    const r = await fetch("/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type":
+          "application/json",
+        "x-admin-pin": pin,
+      },
+      body: JSON.stringify({
+        job: chatJob,
+        from: "admin",
+        message,
+      }),
+    });
+
+    if (!r.ok) {
+      setChat((prev) =>
+        prev.filter(
+          (m: any) =>
+            !(
+              m.from === "admin" &&
+              m.message === message &&
+              m.at
+            )
+        )
+      );
+    }
+
+    load();
+  }
+
+  if (!ok)
+    return (
+      <main className="admin-container">
+        <section className="admin-card">
+          <h1>Print Stand Admin</h1>
+
+          <p>
+            Masukkan PIN administrator.
+          </p>
+
+          <input
+            type="password"
+            placeholder="PIN"
+            value={pin}
+            onChange={(e) =>
+              setPin(e.target.value)
+            }
+            onKeyDown={(e) => {
+              if (e.key === "Enter")
+                login();
+            }}
+          />
+
+          <button onClick={login}>
+            MASUK
+          </button>
+
+          {message && (
+            <div className="message">
+              {message}
+            </div>
+          )}
+        </section>
+      </main>
+    );
+
+  return (
+    <main className="admin-container">
+      <section className="admin-card wide">
+        <div className="header">
+          <div>
+            <small>PRINT STAND</small>
+
+            <h1>
+              Dashboard Admin
+              {totalUnread > 0 && (
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    minWidth: 22,
+                    height: 22,
+                    marginLeft: 8,
+                    padding: "0 6px",
+                    borderRadius: 999,
+                    background:
+                      "var(--primary)",
+                    color: "white",
+                    fontSize: 12,
+                    fontWeight: 800,
+                    verticalAlign: "middle",
+                  }}
+                >
+                  {totalUnread}
+                </span>
+              )}
+            </h1>
+          </div>
+
+          <div className="actions">
+            <button onClick={load}>
+              Refresh
+            </button>
+          </div>
+        </div>
+
+        {alertJobs.length > 0 && (
+          <div className="alarm">
+            <b>
+              ⚠️ KERTAS PERLU VERIFIKASI (
+              {alertJobs.length})
+            </b>
+
+            <span>
+              Suara akan berbunyi terus sampai
+              diverifikasi.
+            </span>
+
+            {alertJobs.map((j) => (
+              <div
+                className="alarm-row"
+                key={j.id}
+              >
+                <span>
+                  {j.sender_name ||
+                    "Konsumen"}{" "}
+                  Â· HP:{" "}
+                  {j.sender_phone || "-"} Â·{" "}
+                  {j.original_name} Â·{" "}
+                  {mediaLabel(j.media)} Â·{" "}
+                  {j.size}
+                </span>
+
+                <button
+                  onClick={() =>
+                    verify(j.id)
+                  }
+                >
+                  Kertas sudah diganti /
+                  Verifikasi
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="stats">
+          <div>
+            <small>ANTREAN AKTIF</small>
+            <strong>
+              {
+                jobs.filter((j) =>
+                  [
+                    "queued",
+                    "claimed",
+                    "printing",
+                  ].includes(j.status)
+                ).length
+              }
+            </strong>
+          </div>
+
+          <div>
+            <small>TOTAL JOB</small>
+            <strong>
+              {jobs.length}
+            </strong>
+          </div>
+
+          <div>
+            <small>PRINTER</small>
+            <strong>
+              {printer.name ||
+                "Windows default"}
+            </strong>
+          </div>
+        </div>
+
+        <div className="settings-panel">
+          <h2>
+            Pengaturan sistem
+          </h2>
+
+          <div className="grid three">
+            <label>
+              Default media
+
+              <select
+                value={
+                  settings.defaultMedia ||
+                  "hvs"
+                }
+                onChange={(e) =>
+                  save({
+                    defaultMedia:
+                      e.target.value,
+                  })
+                }
+              >
+                <option value="hvs">
+                  HVS
+                </option>
+
+                <option value="other">
+                  Kertas lain
+                </option>
+              </select>
+            </label>
+
+            <label>
+              Default ukuran
+
+              <select
+                value={
+                  settings.defaultPaper ||
+                  "A4"
+                }
+                onChange={(e) =>
+                  save({
+                    defaultPaper:
+                      e.target.value,
+                  })
+                }
+              >
+                <option>A4</option>
+                <option>F4</option>
+              </select>
+            </label>
+
+            <label>
+              Maintenance
+
+              <select
+                value={
+                  settings.maintenance
+                    ? "on"
+                    : "off"
+                }
+                onChange={(e) =>
+                  save({
+                    maintenance:
+                      e.target.value === "on",
+                  })
+                }
+              >
+                <option value="off">
+                  Buka
+                </option>
+
+                <option value="on">
+                  Tutup semua aktivitas
+                  konsumen
+                </option>
+              </select>
+            </label>
+          </div>
+
+          <div className="grid three">
+            <label>
+              Harga HVS / lembar
+
+              <input
+                type="number"
+                value={priceDraft.hvs}
+                onFocus={() => {
+                  setPriceEditing(true);
+                  priceEditingRef.current =
+                    true;
+                }}
+                onChange={(e) =>
+                  setPriceDraft(
+                    (p: any) => ({
+                      ...p,
+                      hvs: Number(
+                        e.target.value
+                      ),
+                    })
+                  )
+                }
+              />
+            </label>
+
+            <label>
+              Harga Matte paper /
+              lembar
+
+              <input
+                type="number"
+                value={priceDraft.matte}
+                onFocus={() => {
+                  setPriceEditing(true);
+                  priceEditingRef.current =
+                    true;
+                }}
+                onChange={(e) =>
+                  setPriceDraft(
+                    (p: any) => ({
+                      ...p,
+                      matte: Number(
+                        e.target.value
+                      ),
+                    })
+                  )
+                }
+              />
+            </label>
+
+            <label>
+              Harga kertas lain /
+              lembar
+
+              <input
+                type="number"
+                value={priceDraft.other}
+                onFocus={() => {
+                  setPriceEditing(true);
+                  priceEditingRef.current =
+                    true;
+                }}
+                onChange={(e) =>
+                  setPriceDraft(
+                    (p: any) => ({
+                      ...p,
+                      other: Number(
+                        e.target.value
+                      ),
+                    })
+                  )
+                }
+              />
+            </label>
+          </div>
+
+          <button
+            onClick={async () => {
+              const saved = await save({
+                prices: priceDraft,
+              });
+
+              if (saved) {
+                setPriceEditing(false);
+                priceEditingRef.current =
+                  false;
+              }
+            }}
+          >
+            Simpan tarif
+          </button>
+
+          <p className="muted">
+            Printer terdeteksi:{" "}
+            <b>
+              {printer.name ||
+                "Windows default"}
+            </b>
+          </p>
+
+          <div
+            style={{
+              marginTop: 16,
+            }}
+          >
+            <label>
+              Pengumuman untuk
+              konsumen
+
+              <textarea
+                value={
+                  settings.announcement ||
+                  ""
+                }
+                onFocus={() => {
+                  setAnnouncementEditing(
+                    true
+                  );
+                  announcementEditingRef.current =
+                    true;
+                }}
+                onChange={(e) =>
+                  setSettings(
+                    (x: any) => ({
+                      ...x,
+                      announcement:
+                        e.target.value,
+                    })
+                  )
+                }
+                placeholder="Tulis pengumuman untuk konsumen..."
+                rows={4}
+              />
+            </label>
+
+            <button
+              onClick={async () => {
+                const saved =
+                  await save({
+                    announcement:
+                      settings.announcement ||
+                      "",
+                  });
+
+                if (saved) {
+                  setAnnouncementEditing(
+                    false
+                  );
+                  announcementEditingRef.current =
+                    false;
+                }
+              }}
+            >
+              Simpan pengumuman
+            </button>
+          </div>
+        </div>
+
+        <div className="queue-actions">
+          <span
+            style={{
+              display: "block",
+              marginBottom: 8,
+              fontWeight: 600,
+            }}
+          >
+            Pengelolaan antrean:
+          </span>
+
+          <button
+            className="secondary"
+            onClick={() =>
+              deleteJobs("all")
+            }
+          >
+            Hapus semua
+          </button>
+
+          <button
+            className="secondary"
+            onClick={() =>
+              deleteJobs("completed")
+            }
+            style={{
+              marginLeft: 6,
+            }}
+          >
+            Hanya hapus yang selesai
+          </button>
+        </div>
+
+        <div className="jobs">
+          <h2>
+            Antrean konsumen
+            {totalUnread > 0 && (
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  minWidth: 22,
+                  height: 22,
+                  marginLeft: 8,
+                  padding: "0 6px",
+                  borderRadius: 999,
+                  background:
+                    "var(--primary)",
+                  color: "white",
+                  fontSize: 12,
+                  fontWeight: 800,
+                  verticalAlign: "middle",
+                }}
+              >
+                {totalUnread}
+              </span>
+            )}
+          </h2>
+
+          {jobs.map((j) => (
+            <div
+              className="job"
+              key={j.id}
+            >
+              <div>
+                <strong>
+                  {j.sender_name ||
+                    "Konsumen"}
+                </strong>
+
+                <div>
+                  HP:{" "}
+                  {j.sender_phone || "-"}
+                </div>
+
+                <div>
+                  {j.original_name}
+                </div>
+
+                <div className="job-settings">
+                  <span>
+                    Halaman dokumen:{" "}
+                    <b>
+                      {j.detected_pages ||
+                        1}
+                    </b>
+                  </span>
+
+                  <span>
+                    Halaman dicetak:{" "}
+                    <b>
+                      {j.pages || "all"}
+                    </b>
+                  </span>
+
+                  <span>
+                    Halaman dipilih:{" "}
+                    <b>
+                      {j.selected_pages ||
+                        j.pages ||
+                        "all"}
+                    </b>
+                  </span>
+
+                  <span>
+                    Jumlah copy:{" "}
+                    <b>
+                      {j.copies || 1}
+                    </b>
+                  </span>
+
+                  <span>
+                    Total lembar:{" "}
+                    <b>
+                      {j.total_sheets ||
+                        0}
+                    </b>
+                  </span>
+
+                  <span>
+                    Kertas:{" "}
+                    <b>
+                      {mediaLabel(
+                        j.media
+                      )}
+                    </b>
+                  </span>
+
+                  <span>
+                    Ukuran:{" "}
+                    <b>
+                      {j.size || "-"}
+                    </b>
+                  </span>
+
+                  <span>
+                    Warna:{" "}
+                    <b>
+                      {j.color || "-"}
+                    </b>
+                  </span>
+
+                  <span>
+                    Laminating:{" "}
+                    <b>
+                      {j.laminating
+                        ? "Ya"
+                        : "Tidak"}
+                    </b>
+                  </span>
+
+                  <span>
+                    Format asli:{" "}
+                    <b>
+                      {j.native_settings ===
+                      undefined
+                        ? "-"
+                        : j.native_settings
+                        ? "Ya"
+                        : "Tidak"}
+                    </b>
+                  </span>
+
+                  <span>
+                    Harga/lembar:{" "}
+                    <b>
+                      {money(
+                        j.price_per_sheet
+                      )}
+                    </b>
+                  </span>
+
+                  <span>
+                    Biaya
+                    laminating/lembar:{" "}
+                    <b>
+                      {money(
+                        j.laminating_price_per_sheet
+                      )}
+                    </b>
+                  </span>
+
+                  <span>
+                    Total harga:{" "}
+                    <b>
+                      {money(
+                        j.total_price
+                      )}
+                    </b>
+                  </span>
+                </div>
+
+                {j.note && (
+                  <div className="note">
+                    Note: {j.note}
+                  </div>
+                )}
+              </div>
+
+              <div className="job-right">
+                <span
+                  className={`status ${j.status}`}
+                >
+                  {j.status}
+                </span>
+
+                {j.paper_alert_pending &&
+                  !j.paper_verified && (
+                    <button
+                      onClick={() =>
+                        verify(j.id)
+                      }
+                    >
+                      Verifikasi kertas
+                    </button>
+                  )}
+
+                <button
+                  onClick={() => {
+                    setReprint(j);
+                    setPages(
+                      j.pages || "all"
+                    );
+                  }}
+                >
+                  Cetak ulang
+                </button>
+
+                <button
+                  onClick={() =>
+                    setChatJob(
+                      chatJob ===
+                        String(j.id)
+                        ? ""
+                        : j.id
+                    )
+                  }
+                  style={{
+                    position: "relative",
+                  }}
+                >
+                  Chat
+
+                  {Number(j.unread || 0) >
+                    0 && (
+                    <span
+                      style={{
+                        display:
+                          "inline-flex",
+                        alignItems:
+                          "center",
+                        justifyContent:
+                          "center",
+                        minWidth: 18,
+                        height: 18,
+                        marginLeft: 6,
+                        padding: "0 5px",
+                        borderRadius: 999,
+                        background:
+                          "var(--primary)",
+                        color: "white",
+                        fontSize: 10,
+                        fontWeight: 800,
+                        lineHeight: 1,
+                      }}
+                    >
+                      {j.unread}
+                    </span>
+                  )}
+                </button>
+
+                {j.manual_processing && (
+                  <>
+                    <span className="manual-processing">
+                      PROSES MANUAL
+                    </span>
+
+                    <button
+                      className="secondary"
+                      onClick={() =>
+                        downloadManualFile(
+                          j.id,
+                          j.original_name
+                        )
+                      }
+                    >
+                      Download file
+                    </button>
+
+                    <button
+                      onClick={() =>
+                        manualStatus(
+                          j.id,
+                          "claimed"
+                        )
+                      }
+                    >
+                      Diproses
+                    </button>
+
+                    <button
+                      onClick={() =>
+                        manualStatus(
+                          j.id,
+                          "printing"
+                        )
+                      }
+                    >
+                      Dicetak
+                    </button>
+
+                    <button
+                      onClick={() =>
+                        manualStatus(
+                          j.id,
+                          "complete"
+                        )
+                      }
+                    >
+                      Selesai
+                    </button>
+
+                    <button
+                      onClick={() =>
+                        manualStatus(
+                          j.id,
+                          "failed"
+                        )
+                      }
+                    >
+                      Gagal
+                    </button>
+                  </>
+                )}
+
+                {[
+                  "queued",
+                  "claimed",
+                ].includes(j.status) && (
+                  <button
+                    onClick={() =>
+                      cancel(j.id)
+                    }
+                  >
+                    Batal
+                  </button>
+                )}
+              </div>
+
+              {chatJob ===
+                String(j.id) && (
+                <div
+                  className="admin-chat"
+                  style={{
+                    marginTop: 16,
+                    padding: 16,
+                    borderRadius: 16,
+                    border:
+                      "1px solid var(--border)",
+                    background:
+                      "var(--background)",
+                  }}
+                >
+                  <h3
+                    style={{
+                      margin: 0,
+                      fontSize: 16,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {j.sender_name ||
+                      "Konsumen"}
+                  </h3>
+
+                  <div
+                    style={{
+                      marginTop: 3,
+                      fontSize: 11,
+                      opacity: 0.5,
+                    }}
+                  >
+                    ID: {j.id}
+                  </div>
+
+                  <div
+                    className="chat-box"
+                    style={{
+                      marginTop: 12,
+                      maxHeight: 280,
+                      overflowY: "auto",
+                    }}
+                  >
+                    {chat.map(
+                      (m, i) => (
+                        <div
+                          key={i}
+                          className={`bubble ${m.from}`}
+                        >
+                          {m.message}
+
+                          <small>
+                            {new Date(
+                              m.at
+                            ).toLocaleTimeString(
+                              "id-ID"
+                            )}
+                          </small>
+                        </div>
+                      )
+                    )}
+                  </div>
+
+                  <div
+                    className="chat-send"
+                    style={{
+                      marginTop: 12,
+                    }}
+                  >
+                    <input
+                      value={
+                        chatJob ===
+                        String(j.id)
+                          ? msg
+                          : ""
+                      }
+                      onChange={(e) =>
+                        setMsg(
+                          e.target.value
+                        )
+                      }
+                      placeholder="Balas konsumen..."
+                    />
+
+                    <button
+                      onClick={sendChat}
+                    >
+                      Kirim
+                    </button>
+
+                    <button
+                      className="secondary"
+                      onClick={() =>
+                        setChatJob("")
+                      }
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {reprint && (
+          <div className="modal">
+            <div>
+              <h2>
+                Cetak ulang #{reprint.id}
+              </h2>
+
+              <p>
+                {reprint.original_name}
+              </p>
+
+              <label>
+                Halaman
+
+                <input
+                  value={pages}
+                  onChange={(e) =>
+                    setPages(
+                      e.target.value
+                    )
+                  }
+                  placeholder="all / 1-3,5"
+                />
+              </label>
+
+              <button
+                onClick={() =>
+                  doReprint(reprint.id)
+                }
+              >
+                Buat cetak ulang
+              </button>
+
+              <button
+                className="secondary"
+                onClick={() =>
+                  setReprint(null)
+                }
+              >
+                Batal
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+    </main>
+  );
+}
