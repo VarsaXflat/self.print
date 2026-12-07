@@ -426,6 +426,31 @@ const sync = async () => {
     };
   }
 
+  async function normalizeFileForUpload(f: File): Promise<File> {
+    const ext = "." + (f.name.split(".").pop() || "").toLowerCase();
+    if (ext !== ".webp" && f.type !== "image/webp") {
+      return f;
+    }
+    try {
+      const bitmap = await createImageBitmap(f);
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return f;
+      ctx.drawImage(bitmap, 0, 0);
+      bitmap.close?.();
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), "image/png")
+      );
+      if (!blob) return f;
+      const newName = f.name.replace(/\.webp$/i, "") + ".png";
+      return new File([blob], newName, { type: "image/png", lastModified: f.lastModified });
+    } catch {
+      return f;
+    }
+  }
+
   async function choose(
     f: File | null
   ) {
@@ -971,11 +996,15 @@ const sync = async () => {
                     className="hidden"
                     accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
                     multiple
-                    onChange={(e) => {
-                      const selectedFiles = Array.from(e.target.files || []);
-                      setFiles((prev) => [...prev, ...selectedFiles]);
-                      selectedFiles.forEach((f) => choose(f));
+                    onChange={async (e) => {
+                      const rawFiles = Array.from(e.target.files || []);
                       e.target.value = "";
+                      if (!rawFiles.length) return;
+                      const normalized = await Promise.all(
+                        rawFiles.map((f) => normalizeFileForUpload(f))
+                      );
+                      setFiles((prev) => [...prev, ...normalized]);
+                      normalized.forEach((f) => choose(f));
                     }}
                   />
 

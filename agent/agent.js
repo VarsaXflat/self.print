@@ -1,7 +1,8 @@
 ﻿const fs = require("fs");
 const path = require("path");
 const os = require("os");
-const { execFile } = require("child_process");
+const crypto = require("crypto");
+const { execFile, spawn } = require("child_process");
 const { promisify } = require("util");
 const { print } = require("pdf-to-printer");
 const PDFDocument = require("pdfkit");
@@ -655,6 +656,33 @@ async function processJob() {
   }
 }
 
+async function checkSelfUpdate() {
+  try {
+    const localContent = fs.readFileSync(__filename, "utf8");
+    const localHash = crypto.createHash("sha256").update(localContent, "utf8").digest("hex");
+    const meta = await api(SERVER + "/api/agent/script?meta=1");
+    if (!meta?.sha256 || meta.sha256 === localHash) {
+      return false;
+    }
+    console.log("Menemukan versi Print Agent baru dari server, mengunduh update...");
+    const full = await api(SERVER + "/api/agent/script");
+    if (!full?.content || typeof full.content !== "string") return false;
+    const downloadedHash = crypto.createHash("sha256").update(full.content, "utf8").digest("hex");
+    if (downloadedHash !== full.sha256) return false;
+    fs.writeFileSync(__filename, full.content, "utf8");
+    console.log("Update Print Agent selesai! Memuat ulang otomatis...");
+    const child = spawn(process.execPath, [__filename], {
+      cwd: __dirname,
+      stdio: "inherit",
+      detached: true,
+    });
+    child.unref();
+    process.exit(0);
+  } catch {
+    return false;
+  }
+}
+
 async function main() {
   console.log("========================================");
   console.log("  SELF PRINTV - WINDOWS PRINT AGENT");
@@ -662,13 +690,20 @@ async function main() {
   console.log("Server   :", SERVER);
   console.log("Agent ID :", AGENT_ID);
   console.log("Target   :", PREFERRED_PRINTER || "(otomatis printer fisik terkoneksi)");
-  console.log("LibreOff :", findLibreOffice() || "(tidak terpasang - Office docs diblokir)");
+  console.log("Office   :", findLibreOffice() ? "LibreOffice" : "Microsoft Office COM fallback");
+
+  await checkSelfUpdate();
 
   await syncPrinter();
 
   setInterval(syncPrinter, 30000);
   setInterval(printerStatus, 5000);
   setInterval(processJob, 3000);
+  setInterval(() => {
+    if (!processingJob) {
+      checkSelfUpdate().catch(() => {});
+    }
+  }, 5 * 60 * 1000);
 
   await processJob();
 }
