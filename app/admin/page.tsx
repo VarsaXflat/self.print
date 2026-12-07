@@ -45,6 +45,7 @@ export default function AdminPage() {
   const [savingPayment, setSavingPayment] = useState(false);
   const [uploadingQris, setUploadingQris] = useState(false);
   const [togglingStandSelf, setTogglingStandSelf] = useState(false);
+  const [togglingStandOpen, setTogglingStandOpen] = useState(false);
   const [loginMode, setLoginMode] = useState<"master" | "stand_login" | "stand_activate">("master");
   const [pairCodeInput, setPairCodeInput] = useState("");
   const [newStandUsername, setNewStandUsername] = useState("");
@@ -892,6 +893,37 @@ export default function AdminPage() {
     }
   }
 
+  async function toggleStandOpen(open: boolean) {
+    setTogglingStandOpen(true);
+    setMessage("");
+    try {
+      const r = await fetch("/api/stand/me", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...getAuthHeaders(),
+        },
+        body: JSON.stringify({ standOpen: open }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMessage(d.error || "Gagal mengubah status buka/tutup stand.");
+        return;
+      }
+      setStandInfo((prev: any) => (prev ? { ...prev, standOpen: open } : prev));
+      setMessage(
+        open
+          ? "Stand sekarang BUKA menerima pesanan konsumen."
+          : "Stand sekarang TUTUP (konsumen tidak bisa mengirim pesanan baru ke stand ini)."
+      );
+      load();
+    } catch {
+      setMessage("Gagal mengubah status buka/tutup stand.");
+    } finally {
+      setTogglingStandOpen(false);
+    }
+  }
+
   async function toggleStandSelf(active: boolean) {
     setTogglingStandSelf(true);
     setMessage("");
@@ -906,7 +938,7 @@ export default function AdminPage() {
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) {
-        setMessage(d.error || "Gagal mengubah status Print Agent.");
+        setMessage(d.error || "Gagal mengubah status printer.");
         return;
       }
       setStandInfo((prev: any) =>
@@ -914,12 +946,12 @@ export default function AdminPage() {
       );
       setMessage(
         active
-          ? "Print Agent ON! Laptop stand akan otomatis mencetak antrean meski browser ditutup."
-          : "Print Agent OFF (dijeda). Laptop stand berhenti mencetak sampai Anda nyalakan kembali."
+          ? "Printer = ON! Print Agent di background otomatis mencetak antrean tanpa perlu buka CMD."
+          : "Printer = OFF! Print Agent berhenti mencetak sampai Anda klik Printer = ON lagi."
       );
       load();
     } catch {
-      setMessage("Gagal mengubah status Print Agent.");
+      setMessage("Gagal mengubah status printer.");
     } finally {
       setTogglingStandSelf(false);
     }
@@ -1480,6 +1512,22 @@ export default function AdminPage() {
                 </div>
 
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    disabled={togglingStandOpen}
+                    onClick={() => toggleStandOpen(!(standInfo?.standOpen !== false))}
+                    style={{
+                      background: standInfo?.standOpen !== false ? "#0284c7" : "#64748b",
+                      color: "white",
+                    }}
+                  >
+                    {togglingStandOpen
+                      ? "Memproses..."
+                      : standInfo?.standOpen !== false
+                      ? "Stand: BUKA"
+                      : "Stand: TUTUP"}
+                  </button>
+
                   {standInfo?.enabled && standInfo?.globalEnabled ? (
                     <button
                       type="button"
@@ -1493,8 +1541,8 @@ export default function AdminPage() {
                       {togglingStandSelf
                         ? "Memproses..."
                         : standInfo?.standActive !== false
-                        ? "PRINT AGENT: ON (Klik untuk OFF)"
-                        : "PRINT AGENT: OFF (Klik untuk ON)"}
+                        ? "Printer = ON"
+                        : "Printer = OFF"}
                     </button>
                   ) : (
                     <span

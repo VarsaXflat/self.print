@@ -1076,7 +1076,13 @@ const sync = async () => {
                           <option key={st.id} value={st.id}>
                             {st.name}
                             {st.printer_name ? ` (${st.printer_name})` : ""} —{" "}
-                            {st.accepting ? "ONLINE · Siap Cetak" : st.online ? "ONLINE · Dijeda" : "OFFLINE"}
+                            {st.standOpen === false
+                              ? "TUTUP"
+                              : st.accepting
+                              ? "ONLINE · Siap Cetak"
+                              : st.online
+                              ? "ONLINE · Printer OFF"
+                              : "OFFLINE"}
                           </option>
                         ))}
                       </select>
@@ -1090,7 +1096,13 @@ const sync = async () => {
                               : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
                           }`}
                         >
-                          {selectedStand.accepting ? "Siap Cetak" : selectedStand.online ? "Stand Dijeda" : "Stand Offline"}
+                          {selectedStand.standOpen === false
+                            ? "Stand Tutup"
+                            : selectedStand.accepting
+                            ? "Siap Cetak"
+                            : selectedStand.online
+                            ? "Printer = OFF"
+                            : "Stand Offline"}
                         </span>
                         <span>
                           Media, ukuran, dan metode pembayaran di bawah otomatis mengikuti stand ini.

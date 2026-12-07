@@ -66,6 +66,7 @@ export async function GET(req: Request) {
 
     const masterEnabled = entry ? entry.enabled !== false : true;
     const globalEnabled = printerObj?.agentEnabled !== false;
+    const standOpen = entry ? entry.stand_open !== false : true;
     const standActive = entry ? entry.stand_active !== false : true;
     const payment = normalizePaymentConfig(entry?.payment);
 
@@ -88,6 +89,7 @@ export async function GET(req: Request) {
         last_seen: agent.last_seen || null,
         enabled: masterEnabled,
         globalEnabled,
+        standOpen,
         standActive,
         effectiveActive: masterEnabled && globalEnabled && standActive,
         defaultPaper: entry?.default_paper || "A4",
@@ -161,6 +163,10 @@ export async function POST(req: Request) {
         nextEntry.username = nextUsername;
       }
 
+      if (typeof body.standOpen === "boolean") {
+        nextEntry.stand_open = body.standOpen;
+      }
+
       if (typeof body.standActive === "boolean") {
         nextEntry.stand_active = body.standActive;
       }
@@ -224,6 +230,7 @@ export async function POST(req: Request) {
     const updated = nextReg[agentId];
     return NextResponse.json({
       ok: true,
+      standOpen: updated?.stand_open !== false,
       standActive: updated?.stand_active !== false,
       payment: normalizePaymentConfig(updated?.payment),
     });

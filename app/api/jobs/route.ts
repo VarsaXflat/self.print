@@ -275,6 +275,7 @@ export async function GET(req: Request) {
         const p = normalizePaymentConfig(e?.payment);
         const lastSeenMs = a.last_seen ? new Date(a.last_seen).getTime() : 0;
         const online = Boolean(lastSeenMs) && now - lastSeenMs <= ONLINE_WINDOW_MS;
+        const standOpen = e ? e.stand_open !== false : true;
         const standActive = e ? e.stand_active !== false : true;
         const supportedMedia =
           Array.isArray(e?.supported_media) && e.supported_media.length > 0
@@ -290,7 +291,8 @@ export async function GET(req: Request) {
           name: String(a.name || a.id),
           printer_name: String(a.printer_name || ""),
           online,
-          accepting: online && globalEnabled && standActive,
+          standOpen,
+          accepting: online && globalEnabled && standOpen && standActive,
           standActive,
           defaultPaper: String(e?.default_paper || s.defaultPaper || "A4"),
           defaultMedia: String(e?.default_media || s.defaultMedia || "hvs"),
@@ -597,6 +599,19 @@ export async function POST(req: Request) {
         { error: "Ukuran Custom wajib dijelaskan pada Note / Catatan." },
         { status: 400 }
       );
+    }
+
+    if (targetAgentId) {
+      const reg = getAgentRegistry(s.printer || {});
+      if (reg[targetAgentId]?.stand_open === false) {
+        if (storagePath) {
+          await supabase.storage.from("print-files").remove([storagePath]);
+        }
+        return NextResponse.json(
+          { error: "Stand tujuan sedang TUTUP. Silakan pilih stand lain atau coba lagi nanti." },
+          { status: 503 }
+        );
+      }
     }
 
     const requestedPages = countSelectedPages(pages);

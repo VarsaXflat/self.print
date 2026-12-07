@@ -36,7 +36,8 @@ export const ALL_PAPER_KEYS = ["A4", "F4", "custom"] as const;
 
 export type AgentRegistryEntry = {
   enabled: boolean; // kontrol Server Utama (Master)
-  stand_active?: boolean; // saklar ON/OFF oleh Stand sendiri (default true)
+  stand_open?: boolean; // saklar Buka/Tutup stand untuk konsumen (default true)
+  stand_active?: boolean; // tombol Printer = ON/OFF untuk Print Agent (default true)
   username?: string | null;
   pairing_code?: string | null;
   pin_hash?: string | null;
