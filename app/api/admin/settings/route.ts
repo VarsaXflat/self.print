@@ -9,6 +9,7 @@ const defaults = {
   defaultMedia: "hvs",
   prices: {
     hvs: 500,
+    color: 1000,
     matte: 1000,
     other: 1000,
   },
@@ -123,15 +124,18 @@ export async function POST(req: Request) {
 
     next.prices = {
       hvs: Number(next.prices.hvs),
+      color: Number(next.prices.color ?? 1000),
       matte: Number(next.prices.matte),
       other: Number(next.prices.other),
     };
 
     if (
       !Number.isFinite(next.prices.hvs) ||
+      !Number.isFinite(next.prices.color) ||
       !Number.isFinite(next.prices.matte) ||
       !Number.isFinite(next.prices.other) ||
       next.prices.hvs < 0 ||
+      next.prices.color < 0 ||
       next.prices.matte < 0 ||
       next.prices.other < 0
     ) {

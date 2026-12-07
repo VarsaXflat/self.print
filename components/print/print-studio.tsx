@@ -93,6 +93,9 @@ export function PrintStudio() {
   const [detected, setDetected] =
     React.useState<number | null>(null);
   const [filePageCounts, setFilePageCounts] = React.useState<Record<string, number>>({});
+  const [uploadedFiles, setUploadedFiles] = React.useState<
+    Record<string, { job_id: string; filename: string; ext: string; storage_path: string }>
+  >({});
   const [job, setJob] =
     React.useState<any>(null);
   const [queue, setQueue] =
@@ -113,6 +116,8 @@ export function PrintStudio() {
     React.useState("");
   const [counting, setCounting] =
     React.useState(false);
+  const [submitting, setSubmitting] =
+    React.useState(false);
 
   React.useEffect(() => {
     try {
@@ -131,6 +136,7 @@ export function PrintStudio() {
 
   React.useEffect(() => {
     const load = async () => {
+      if (typeof document !== "undefined" && document.hidden) return;
       try {
         const deviceToken =
           getDeviceToken();
@@ -214,7 +220,7 @@ export function PrintStudio() {
 
     const t = setInterval(
       load,
-      3000
+      4000
     );
 
     return () =>
@@ -225,6 +231,7 @@ React.useEffect(() => {
   let cancelled = false;
 
   const loadUnread = async () => {
+    if (typeof document !== "undefined" && document.hidden) return;
     if (!history.length) {
       if (!cancelled) {
         setUnread({});
@@ -275,7 +282,7 @@ try {
 
   loadUnread();
 
-  const t = setInterval(loadUnread, 3000);
+  const t = setInterval(loadUnread, 5000);
 
   return () => {
     cancelled = true;
@@ -285,6 +292,7 @@ try {
     if (!job?.id) return;
 
 const sync = async () => {
+  if (typeof document !== "undefined" && document.hidden) return;
   try {
     const deviceToken = getDeviceToken();
 
@@ -336,12 +344,49 @@ const sync = async () => {
 
     const t = setInterval(
       sync,
-      3000
+      4000
     );
 
     return () =>
       clearInterval(t);
   }, [job?.id]);
+
+  async function uploadToSignedStorage(f: File, deviceToken: string) {
+    const prep = await fetch("/api/jobs/upload-url", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        file_name: f.name,
+        file_size: f.size,
+        file_type: f.type || "application/octet-stream",
+        consumer_device_token: deviceToken,
+      }),
+    });
+
+    const prepData = await prep.json().catch(() => ({}));
+    if (!prep.ok || !prepData.signed_url) {
+      throw new Error(prepData.error || "Gagal menyiapkan unggah file.");
+    }
+
+    const putRes = await fetch(prepData.signed_url, {
+      method: "PUT",
+      headers: {
+        "Content-Type": f.type || "application/octet-stream",
+      },
+      body: f,
+    });
+
+    if (!putRes.ok) {
+      throw new Error("File gagal diunggah ke penyimpanan.");
+    }
+
+    return {
+      job_id: String(prepData.job_id),
+      filename: String(prepData.filename),
+      ext: String(prepData.ext),
+      storage_path: String(prepData.storage_path),
+    };
+  }
 
   async function choose(
     f: File | null
@@ -351,26 +396,39 @@ const sync = async () => {
 
     if (!f) return;
 
+    const fileKey = `${f.name}-${f.lastModified}-${f.size}`;
     setCounting(true);
 
     try {
-      const x = new FormData();
+      let r: Response;
 
-      x.append("file", f);
+      // File > 4 MB diunggah langsung ke Supabase via Signed URL agar lolos batas 4.5 MB Vercel
+      if (f.size > 4 * 1024 * 1024) {
+        const deviceToken = getDeviceToken();
+        const uploaded = await uploadToSignedStorage(f, deviceToken);
+        setUploadedFiles((prev) => ({ ...prev, [fileKey]: uploaded }));
 
-      const r = await fetch(
-        "/api/jobs/page-count",
-        {
+        r = await fetch("/api/jobs/page-count", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            storage_path: uploaded.storage_path,
+            ext: uploaded.ext,
+          }),
+        });
+      } else {
+        const x = new FormData();
+        x.append("file", f);
+        r = await fetch("/api/jobs/page-count", {
           method: "POST",
           body: x,
-        }
-      );
+        });
+      }
 
-      const d = await r.json();
+      const d = await r.json().catch(() => ({}));
 
       if (r.ok) {
         const detectedPages = Math.max(1, Number(d.detected_pages) || 1);
-        const fileKey = `${f.name}-${f.lastModified}-${f.size}`;
         setFilePageCounts((prev) => ({ ...prev, [fileKey]: detectedPages }));
         setDetected(detectedPages);
       } else {
@@ -379,57 +437,46 @@ const sync = async () => {
             "Gagal menghitung halaman."
         );
       }
-    } catch {
+    } catch (err: any) {
       setMessage(
-        "Gagal menghitung halaman."
+        err?.message || "Gagal menghitung halaman."
       );
     } finally {
       setCounting(false);
     }
   }
 
+  const selectedPagesFor = (docPages: number) => {
+    if (pages.trim().toLowerCase() === "all" || !pages.trim()) {
+      return docPages;
+    }
+    const parsed = pages.split(",").reduce((n, p) => {
+      const x = p.trim();
+      const r = x.match(/^(\d+)\s*-\s*(\d+)$/);
+      if (/^\d+$/.test(x)) return n + 1;
+      return r && +r[2] >= +r[1] ? n + +r[2] - +r[1] + 1 : n;
+    }, 0);
+    return parsed > 0 ? Math.min(parsed, docPages) : docPages;
+  };
+
   const count =
-    detected === null
+    files.length === 0
       ? 0
-      : pages.toLowerCase() === "all"
-      ? detected
-      : pages
-          .split(",")
-          .reduce(
-            (n, p) => {
-              const x =
-                p.trim();
-
-              const r =
-                x.match(
-                  /^(\d+)\s*-\s*(\d+)$/
-                );
-
-              if (/^\d+$/.test(x)) {
-                return n + 1;
-              }
-
-              return r &&
-                +r[2] >= +r[1]
-                ? n +
-                    +r[2] -
-                    +r[1] +
-                    1
-                : n;
-            },
-            0
-          );
+      : files.reduce((sum, f) => {
+          const key = `${f.name}-${f.lastModified}-${f.size}`;
+          const docPages = filePageCounts[key];
+          if (!docPages) return sum;
+          return sum + selectedPagesFor(docPages);
+        }, 0);
 
   const unit =
     media === "hvs"
-      ? settings.prices?.hvs ??
-        500
+      ? color === "color"
+        ? settings.prices?.color ?? 1000
+        : settings.prices?.hvs ?? 500
       : media === "matte"
-      ? settings.prices?.matte ??
-        settings.prices?.other ??
-        1000
-      : settings.prices?.other ??
-        1000;
+      ? settings.prices?.matte ?? settings.prices?.other ?? 1000
+      : settings.prices?.other ?? 1000;
 
   const total =
     (unit +
@@ -444,6 +491,7 @@ const sync = async () => {
   ) {
     e.preventDefault();
 
+    if (submitting) return;
     setMessage("");
 
     if (files.length === 0) {
@@ -501,144 +549,103 @@ const sync = async () => {
       }
     }
 
-    for (const currentFile of files) {
-      const fileKey =
-        currentFile.name +
-        "-" +
-        currentFile.lastModified +
-        "-" +
-        currentFile.size;
+    setSubmitting(true);
+    try {
+      for (const currentFile of files) {
+        const fileKey =
+          currentFile.name +
+          "-" +
+          currentFile.lastModified +
+          "-" +
+          currentFile.size;
 
-      const currentDetected =
-        filePageCounts[fileKey];
+        const uploaded =
+          uploadedFiles[fileKey] ||
+          (await uploadToSignedStorage(currentFile, deviceToken));
 
-      const f =
-        new FormData();
+        const r = await fetch("/api/jobs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            job_id: uploaded.job_id,
+            storage_path: uploaded.storage_path,
+            filename: uploaded.filename,
+            ext: uploaded.ext,
+            original_name: currentFile.name,
+            consumer_device_token: deviceToken,
+            sender_name: name.trim(),
+            sender_phone: phone.trim(),
+            copies,
+            color,
+            size,
+            orientation,
+            media,
+            laminating,
+            pages,
+            note,
+            native_settings: true,
+          }),
+        });
 
-      f.append(
-        "file",
-        currentFile
-      );
+        const d = await r.json().catch(() => ({}));
 
-      f.append(
-        "consumer_device_token",
-        deviceToken
-      );
+        if (!r.ok) {
+          setMessage(
+            d.error ||
+              "Gagal mengirim antrean."
+          );
+          return;
+        }
 
-      f.append(
-        "sender_name",
-        name.trim()
-      );
+        jobs.push(d);
 
-      f.append(
-        "sender_phone",
-        phone.trim()
-      );
-
-      f.append(
-        "copies",
-        String(copies)
-      );
-
-      f.append(
-        "detected_pages",
-        String(currentDetected)
-      );
-
-      f.append(
-        "color",
-        color
-      );
-
-      f.append(
-        "size",
-        size
-      );
-
-      f.append(
-        "orientation",
-        orientation
-      );
-
-      f.append(
-        "media",
-        media
-      );
-
-      f.append(
-        "laminating",
-        String(laminating)
-      );
-
-      f.append(
-        "pages",
-        pages
-      );
-
-      f.append(
-        "note",
-        note
-      );
-
-      f.append(
-        "native_settings",
-        "true"
-      );
-
-      const r =
-        await fetch(
-          "/api/jobs",
-          {
-            method: "POST",
-            body: f,
-          }
-        );
-
-      const d =
-        await r.json();
-
-      if (!r.ok) {
-        setMessage(
-          d.error ||
-            "Gagal mengirim antrean."
-        );
-        return;
-      }
-
-      jobs.push(d);
-
-      localStorage.setItem(
-        "print_last_job",
-        JSON.stringify(d)
-      );
-
-      if (
-        d.id &&
-        d.chat_token
-      ) {
         localStorage.setItem(
-          "print_chat_" +
-            String(d.id),
-          String(
-            d.chat_token
-          )
+          "print_last_job",
+          JSON.stringify(d)
         );
+
+        if (
+          d.id &&
+          d.chat_token
+        ) {
+          localStorage.setItem(
+            "print_chat_" +
+              String(d.id),
+            String(
+              d.chat_token
+            )
+          );
+        }
+
+        setUnread((prev) => ({
+          ...prev,
+          [String(d.id)]: 0,
+        }));
       }
 
-      setUnread((prev) => ({
-        ...prev,
-        [String(d.id)]: 0,
-      }));
+      const lastJob =
+        jobs[jobs.length - 1];
+
+      if (lastJob) {
+        setJob(lastJob);
+      }
+
+      setFiles([]);
+      setFile(null);
+      setDetected(null);
+      setFilePageCounts({});
+      setUploadedFiles({});
+      setNote("");
+      setMessage(
+        `${jobs.length} dokumen berhasil masuk ke antrean.`
+      );
+    } catch (err: any) {
+      setMessage(
+        err?.message || "Gagal mengirim antrean. Periksa koneksi server."
+      );
+    } finally {
+      setSubmitting(false);
     }
-
-    const lastJob =
-      jobs[jobs.length - 1];
-
-    if (lastJob) {
-      setJob(lastJob);
-    }
-
-    setMessage("");
   }
   if (settings.maintenance) {
     return (
@@ -838,7 +845,7 @@ const sync = async () => {
           </div>
 
           <span className="grid h-9 w-9 place-items-center rounded-full bg-primary text-primary-foreground text-lg">
-            â†’
+            →
           </span>
         </motion.a>
 
@@ -869,7 +876,7 @@ const sync = async () => {
                   </div>
 
                   <div className="mt-2 text-xs text-muted-foreground">
-                    PDF, Word, Excel, PowerPoint, JPG, PNG, WebP, TXT â€” maks.
+                    PDF, Word, Excel, PowerPoint, JPG, PNG, WebP, TXT — maks.
                     50MB
                   </div>
 
@@ -1112,7 +1119,7 @@ const sync = async () => {
                           )
                         }
                       >
-                        âˆ’
+                        −
                       </button>
 
                       <strong>
@@ -1146,7 +1153,7 @@ const sync = async () => {
                       }
                     />
 
-                    Laminating â€” Rp 5.000 / lembar
+                    Laminating — Rp 5.000 / lembar
                   </label>
                 </div>
 
@@ -1168,9 +1175,10 @@ const sync = async () => {
 
               <button
                 type="submit"
-                className="w-full rounded-xl bg-primary text-primary-foreground h-12 font-medium shadow-lg"
+                disabled={submitting || counting}
+                className="w-full rounded-xl bg-primary text-primary-foreground h-12 font-medium shadow-lg disabled:opacity-60"
               >
-                KIRIM KE ANTREAN
+                {submitting ? "MENGIRIM..." : "KIRIM KE ANTREAN"}
               </button>
 
               {message && (
@@ -1253,7 +1261,7 @@ const sync = async () => {
 
               <div className="rounded-xl border border-border bg-muted/20 p-4">
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  ðŸ’¡ Harga dihitung langsung dari tarif admin dan jumlah halaman yang dipilih.
+                  💡 Harga dihitung langsung dari tarif admin dan jumlah halaman yang dipilih.
                 </p>
               </div>
 
@@ -1302,7 +1310,7 @@ const sync = async () => {
                       href="/queue"
                       className="mt-4 block text-sm font-medium text-[var(--brand-deep)]"
                     >
-                      Lihat antrean â†’
+                      Lihat antrean →
                     </a>
 
                     {job.chat_token && (
@@ -1317,7 +1325,7 @@ const sync = async () => {
                         }
                         className="mt-3 block text-sm font-medium text-[var(--brand-deep)]"
                       >
-                        Chat dengan Admin â†’
+                        Chat dengan Admin →
                       </a>
                     )}
                   </div>
@@ -1486,7 +1494,7 @@ const sync = async () => {
                                   </span>
                                 )}
 
-                                {" â†’"}
+                                {" →"}
                               </a>
                             )}
                           </div>

@@ -74,10 +74,41 @@ export async function POST(
     }
 
     const newId =
-      `${Date.now()}-reprint`;
+      `${Date.now()}-${randomBytes(2).toString("hex")}-reprint`;
 
     const chatToken =
       randomBytes(32).toString("hex");
+
+    const detectedPages = Math.max(1, Number(original.detected_pages || 1));
+    let selectedPages = detectedPages;
+    if (pages.trim() && pages.trim().toLowerCase() !== "all") {
+      let parsed = 0;
+      for (const part of pages.split(",")) {
+        const p = part.trim();
+        if (!p) continue;
+        if (/^\d+$/.test(p)) {
+          parsed += 1;
+          continue;
+        }
+        const m = p.match(/^(\d+)\s*-\s*(\d+)$/);
+        if (m) {
+          const s = Number(m[1]);
+          const e = Number(m[2]);
+          if (s >= 1 && e >= s) parsed += e - s + 1;
+        }
+      }
+      if (parsed > 0) selectedPages = Math.min(parsed, detectedPages);
+    }
+
+    const copies = Math.max(1, Number(original.copies || 1));
+    const sheetsPerCopy = selectedPages;
+    const totalSheets = sheetsPerCopy * copies;
+    const pricePerSheet = Math.max(0, Number(original.price_per_sheet || 0));
+    const laminatingPerSheet = Math.max(
+      0,
+      Number(original.laminating_price_per_sheet || 0)
+    );
+    const totalPrice = (pricePerSheet + laminatingPerSheet) * totalSheets;
 
     const reprintJob = {
       id: newId,
@@ -105,8 +136,7 @@ export async function POST(
 
       pages,
 
-      copies:
-        original.copies,
+      copies,
 
       color:
         original.color,
@@ -121,22 +151,22 @@ export async function POST(
         "queued",
 
       selected_pages:
-        original.selected_pages,
+        selectedPages,
 
       detected_pages:
-        original.detected_pages,
+        detectedPages,
 
       sheets_per_copy:
-        original.sheets_per_copy,
+        sheetsPerCopy,
 
       total_sheets:
-        original.total_sheets,
+        totalSheets,
 
       price_per_sheet:
-        original.price_per_sheet,
+        pricePerSheet,
 
       total_price:
-        original.total_price,
+        totalPrice,
 
       ext:
         original.ext,

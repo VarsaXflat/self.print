@@ -9,6 +9,7 @@ import {
   ListOrdered,
   RefreshCw,
 } from "lucide-react";
+import { ThemeToggle } from "@/components/site/theme-toggle";
 
 type Job = {
   id: string | number;
@@ -93,15 +94,18 @@ export default function QueuePage() {
             </p>
           </div>
 
-          <motion.a
-            href="/"
-            whileHover={{ x: -3 }}
-            whileTap={{ scale: 0.97 }}
-            className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium transition-colors hover:bg-accent"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Kembali
-          </motion.a>
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <motion.a
+              href="/"
+              whileHover={{ x: -3 }}
+              whileTap={{ scale: 0.97 }}
+              className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium transition-colors hover:bg-accent"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Kembali
+            </motion.a>
+          </div>
         </motion.header>
 
         <motion.section

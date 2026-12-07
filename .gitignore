@@ -1,5 +1,9 @@
 node_modules/
 .next/
 .env.local
+agent/.env
+agent/node_modules/
 agent/jobs/*
 *.tsbuildinfo
+*.bak
+SELF-PRINTVD-backup-current.zip

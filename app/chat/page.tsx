@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ThemeToggle } from "@/components/site/theme-toggle";
 
 function getDeviceToken() {
   try {
@@ -239,12 +240,15 @@ export default function ChatPage() {
     <main className="min-h-screen bg-background px-4 py-10 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-2xl">
         <div className="mb-6">
-          <a
-            href="/"
-            className="text-sm text-muted-foreground"
-          >
-            ← Kembali
-          </a>
+          <div className="flex items-center justify-between gap-2">
+            <a
+              href="/"
+              className="text-sm text-muted-foreground"
+            >
+              ← Kembali
+            </a>
+            <ThemeToggle />
+          </div>
 
           <div className="flex items-center gap-3">
             <h1 className="mt-4 text-3xl font-semibold tracking-tight">

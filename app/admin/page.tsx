@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ThemeToggle } from "@/components/site/theme-toggle";
 
 const money = (n: number) =>
   `Rp ${Number(n || 0).toLocaleString("id-ID")}`;
@@ -31,12 +32,16 @@ export default function AdminPage() {
   const [reprint, setReprint] = useState<any>(null);
   const [priceDraft, setPriceDraft] = useState<any>({
     hvs: 500,
+    color: 1000,
     matte: 1000,
     other: 1000,
   });
+  const [announcementDraft, setAnnouncementDraft] = useState("");
   const [priceEditing, setPriceEditing] = useState(false);
   const [announcementEditing, setAnnouncementEditing] =
     useState(false);
+  const [savingPrices, setSavingPrices] = useState(false);
+  const [savingAnnouncement, setSavingAnnouncement] = useState(false);
   const announcementEditingRef = useRef(false);
   const priceEditingRef = useRef(false);
   const [pages, setPages] = useState("all");
@@ -97,21 +102,21 @@ export default function AdminPage() {
           maintenance: data.maintenance,
           defaultPaper: data.defaultPaper,
           defaultMedia: data.defaultMedia,
-          announcement: announcementEditingRef.current
-            ? prev.announcement
-            : data.announcement ||
-              prev.announcement ||
-              String(),
+          announcement: String(data.announcement ?? ""),
+          prices: data.prices || prev.prices,
         }));
 
+        if (!announcementEditingRef.current) {
+          setAnnouncementDraft(String(data.announcement ?? ""));
+        }
+
         if (!priceEditingRef.current) {
-          setPriceDraft(
-            data.prices || {
-              hvs: 500,
-              color: 1000,
-              other: 1000,
-            }
-          );
+          setPriceDraft({
+            hvs: Number(data.prices?.hvs ?? 500),
+            color: Number(data.prices?.color ?? 1000),
+            matte: Number(data.prices?.matte ?? 1000),
+            other: Number(data.prices?.other ?? 1000),
+          });
         }
       }
 
@@ -280,9 +285,16 @@ export default function AdminPage() {
       setSettings(data);
 
       if (body.prices) {
-        setPriceDraft(
-          data.prices || body.prices
-        );
+        setPriceDraft({
+          hvs: Number(data.prices?.hvs ?? body.prices.hvs ?? 500),
+          color: Number(data.prices?.color ?? body.prices.color ?? 1000),
+          matte: Number(data.prices?.matte ?? body.prices.matte ?? 1000),
+          other: Number(data.prices?.other ?? body.prices.other ?? 1000),
+        });
+      }
+
+      if (typeof body.announcement === "string") {
+        setAnnouncementDraft(String(data.announcement ?? ""));
       }
 
       setMessage(
@@ -299,17 +311,23 @@ export default function AdminPage() {
   }
 
   async function verify(id: string) {
-    await fetch(
-      `/api/admin/jobs/${id}/verify`,
-      {
+    try {
+      const r = await fetch(`/api/admin/jobs/${id}/verify`, {
         method: "POST",
         headers: {
           "x-admin-pin": pin,
         },
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMessage(d.error || "Gagal memverifikasi kertas.");
+        return;
       }
-    );
-
-    load();
+      setMessage("Kertas berhasil diverifikasi.");
+      load();
+    } catch {
+      setMessage("Gagal memverifikasi kertas.");
+    }
   }
 
   async function clearQueue() {
@@ -412,36 +430,48 @@ export default function AdminPage() {
   }
 
   async function cancel(id: string) {
-    await fetch(
-      `/api/admin/jobs/${id}/cancel`,
-      {
+    if (!confirm(`Batalkan pesanan #${id}?`)) return;
+    try {
+      const r = await fetch(`/api/admin/jobs/${id}/cancel`, {
         method: "POST",
         headers: {
           "x-admin-pin": pin,
         },
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMessage(d.error || "Gagal membatalkan job.");
+        return;
       }
-    );
-
-    load();
+      setMessage(`Job #${id} berhasil dibatalkan.`);
+      load();
+    } catch {
+      setMessage("Gagal membatalkan job.");
+    }
   }
 
   async function doReprint(id: string) {
-    await fetch(
-      `/api/admin/jobs/${id}/reprint`,
-      {
+    try {
+      const r = await fetch(`/api/admin/jobs/${id}/reprint`, {
         method: "POST",
         headers: {
-          "Content-Type":
-            "application/json",
+          "Content-Type": "application/json",
           "x-admin-pin": pin,
         },
         body: JSON.stringify({ pages }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMessage(d.error || "Gagal membuat cetak ulang.");
+        return;
       }
-    );
-
-    setReprint(null);
-    setPages("all");
-    load();
+      setMessage(`Cetak ulang berhasil dibuat (#${d.id}).`);
+      setReprint(null);
+      setPages("all");
+      load();
+    } catch {
+      setMessage("Gagal membuat cetak ulang.");
+    }
   }
 
   async function downloadManualFile(
@@ -488,20 +518,25 @@ export default function AdminPage() {
     id: string,
     action: string
   ) {
-    await fetch(
-      `/api/admin/jobs/${id}/manual`,
-      {
+    try {
+      const r = await fetch(`/api/admin/jobs/${id}/manual`, {
         method: "POST",
         headers: {
-          "Content-Type":
-            "application/json",
+          "Content-Type": "application/json",
           "x-admin-pin": pin,
         },
         body: JSON.stringify({ action }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMessage(d.error || "Gagal memperbarui status manual.");
+        return;
       }
-    );
-
-    load();
+      setMessage(`Status manual job #${id} diperbarui.`);
+      load();
+    } catch {
+      setMessage("Gagal memperbarui status manual.");
+    }
   }
 
   async function sendChat() {
@@ -620,12 +655,19 @@ export default function AdminPage() {
             </h1>
           </div>
 
-          <div className="actions">
+          <div className="actions" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <ThemeToggle />
             <button onClick={load}>
               Refresh
             </button>
           </div>
         </div>
+
+        {message && (
+          <div className="message" style={{ marginBottom: 16 }}>
+            {message}
+          </div>
+        )}
 
         {alertJobs.length > 0 && (
           <div className="alarm">
@@ -647,10 +689,10 @@ export default function AdminPage() {
                 <span>
                   {j.sender_name ||
                     "Konsumen"}{" "}
-                  Â· HP:{" "}
-                  {j.sender_phone || "-"} Â·{" "}
-                  {j.original_name} Â·{" "}
-                  {mediaLabel(j.media)} Â·{" "}
+                  · HP:{" "}
+                  {j.sender_phone || "-"} ·{" "}
+                  {j.original_name} ·{" "}
+                  {mediaLabel(j.media)} ·{" "}
                   {j.size}
                 </span>
 
@@ -780,7 +822,7 @@ export default function AdminPage() {
 
           <div className="grid three">
             <label>
-              Harga HVS / lembar
+              Harga HVS Hitam Putih / lembar
 
               <input
                 type="number"
@@ -795,6 +837,30 @@ export default function AdminPage() {
                     (p: any) => ({
                       ...p,
                       hvs: Number(
+                        e.target.value
+                      ),
+                    })
+                  )
+                }
+              />
+            </label>
+
+            <label>
+              Harga HVS Warna / lembar
+
+              <input
+                type="number"
+                value={priceDraft.color}
+                onFocus={() => {
+                  setPriceEditing(true);
+                  priceEditingRef.current =
+                    true;
+                }}
+                onChange={(e) =>
+                  setPriceDraft(
+                    (p: any) => ({
+                      ...p,
+                      color: Number(
                         e.target.value
                       ),
                     })
@@ -855,19 +921,25 @@ export default function AdminPage() {
           </div>
 
           <button
+            disabled={savingPrices}
             onClick={async () => {
-              const saved = await save({
-                prices: priceDraft,
-              });
+              setSavingPrices(true);
+              try {
+                const saved = await save({
+                  prices: priceDraft,
+                });
 
-              if (saved) {
-                setPriceEditing(false);
-                priceEditingRef.current =
-                  false;
+                if (saved) {
+                  setPriceEditing(false);
+                  priceEditingRef.current =
+                    false;
+                }
+              } finally {
+                setSavingPrices(false);
               }
             }}
           >
-            Simpan tarif
+            {savingPrices ? "Menyimpan..." : "Simpan tarif"}
           </button>
 
           <p className="muted">
@@ -888,10 +960,7 @@ export default function AdminPage() {
               konsumen
 
               <textarea
-                value={
-                  settings.announcement ||
-                  ""
-                }
+                value={announcementDraft}
                 onFocus={() => {
                   setAnnouncementEditing(
                     true
@@ -899,39 +968,41 @@ export default function AdminPage() {
                   announcementEditingRef.current =
                     true;
                 }}
-                onChange={(e) =>
-                  setSettings(
-                    (x: any) => ({
-                      ...x,
-                      announcement:
-                        e.target.value,
-                    })
-                  )
-                }
+                onChange={(e) => {
+                  if (!announcementEditingRef.current) {
+                    setAnnouncementEditing(true);
+                    announcementEditingRef.current = true;
+                  }
+                  setAnnouncementDraft(e.target.value);
+                }}
                 placeholder="Tulis pengumuman untuk konsumen..."
                 rows={4}
               />
             </label>
 
             <button
+              disabled={savingAnnouncement}
               onClick={async () => {
-                const saved =
-                  await save({
-                    announcement:
-                      settings.announcement ||
-                      "",
-                  });
+                setSavingAnnouncement(true);
+                try {
+                  const saved =
+                    await save({
+                      announcement: announcementDraft,
+                    });
 
-                if (saved) {
-                  setAnnouncementEditing(
-                    false
-                  );
-                  announcementEditingRef.current =
-                    false;
+                  if (saved) {
+                    setAnnouncementEditing(
+                      false
+                    );
+                    announcementEditingRef.current =
+                      false;
+                  }
+                } finally {
+                  setSavingAnnouncement(false);
                 }
               }}
             >
-              Simpan pengumuman
+              {savingAnnouncement ? "Menyimpan..." : "Simpan pengumuman"}
             </button>
           </div>
         </div>

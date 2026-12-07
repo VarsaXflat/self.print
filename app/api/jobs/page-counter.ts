@@ -48,8 +48,8 @@ async function convertOfficeToPdf(buffer: Buffer, extension: string): Promise<Bu
 export async function detectPageCount(buffer: Buffer, extension: string): Promise<number> {
   if (extension === ".pdf") return Math.max(1, countPdfPages(buffer));
   if (extension === ".txt") {
-    const text=buffer.toString("utf8");
-    return Math.max(1, Math.ceil(text.split(/\\r?\\n/).length/55));
+    const text = buffer.toString("utf8");
+    return Math.max(1, Math.ceil(text.split(/\r?\n/).length / 55));
   }
   if (extension === ".docx" || extension === ".pptx" || extension === ".xlsx") {
     const JSZip=require("jszip");

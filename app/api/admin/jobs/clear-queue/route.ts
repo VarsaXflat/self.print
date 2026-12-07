@@ -46,24 +46,36 @@ export async function POST(req: Request) {
         return false;
       }
 
-if (mode === "completed") {
-  return HISTORY.has(status);
-}
+      if (mode === "completed") {
+        return HISTORY.has(status);
+      }
 
-return HISTORY.has(status);    });
+      // mode === "all": bersihkan history + antrean queued non-manual
+      return HISTORY.has(status) || status === "queued";
+    });
 
     let cleared = 0;
 
     const hiddenAt = new Date().toISOString();
+    const historyExpiresAt = new Date(
+      Date.now() + 48 * 60 * 60 * 1000
+    ).toISOString();
 
     for (const job of toHide) {
+      const patch: Record<string, any> = {
+        admin_hidden: true,
+        deleted_at: hiddenAt,
+        updated_at: hiddenAt,
+      };
+      if (job.status === "queued") {
+        patch.status = "cancelled";
+        patch.status_detail = "Dibatalkan saat pembersihan antrean";
+        patch.history_expires_at = historyExpiresAt;
+      }
+
       const { error: updateError } = await supabase
         .from("jobs")
-        .update({
-          admin_hidden: true,
-          deleted_at: hiddenAt,
-          updated_at: hiddenAt,
-        })
+        .update(patch)
         .eq("id", job.id);
 
       if (!updateError) {

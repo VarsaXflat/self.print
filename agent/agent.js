@@ -1,5 +1,6 @@
 ﻿const fs = require("fs");
 const path = require("path");
+const os = require("os");
 const { execFile } = require("child_process");
 const { promisify } = require("util");
 const { print } = require("pdf-to-printer");
@@ -7,261 +8,302 @@ const PDFDocument = require("pdfkit");
 
 const execFileAsync = promisify(execFile);
 
-const SERVER =
-  process.env.PRINT_SERVER ||
-  "http://localhost:3000";
-
-const API_KEY =
-  process.env.AGENT_API_KEY ||
-  "TEST-123";
-
-const AGENT_ID =
-  process.env.AGENT_ID ||
-  "STAND-01";
-
-const PRINTER =
-  process.env.PRINTER_NAME ||
-  "Microsoft Print to PDF";
-let lastPrinterCapabilityKey = "";
-
-const POWERSHELL =
-  "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
-
-const jobsDir =
-  path.join(__dirname, "jobs");
-
-fs.mkdirSync(
-  jobsDir,
-  { recursive: true }
-);
-
-async function api(url, options = {}) {
-  const response = await fetch(
-    url,
-    {
-      ...options,
-headers: {
-  "x-api-key": API_KEY,
-  "x-agent-id": AGENT_ID,
-        ...(options.headers || {})
+function loadEnvFile(filePath) {
+  if (!fs.existsSync(filePath)) return;
+  try {
+    const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
+    for (const line of lines) {
+      const m = line.match(/^([^#=]+)=(.*)$/);
+      if (!m) continue;
+      const key = m[1].trim();
+      const val = m[2].trim();
+      if (key && !process.env[key]) {
+        process.env[key] = val;
       }
     }
-  );
+  } catch (err) {
+    console.error(`Gagal membaca ${filePath}:`, err?.message || err);
+  }
+}
 
-  const text =
-    await response.text();
+// Prioritas: agent/.env (saat dipindah mandiri ke laptop kasir) lalu ../.env.local
+loadEnvFile(path.resolve(__dirname, ".env"));
+loadEnvFile(path.resolve(__dirname, "..", ".env.local"));
+
+const SERVER = (process.env.PRINT_SERVER || process.env.PUBLIC_BASE_URL || "http://localhost:3000").replace(/\/+$/, "");
+const API_KEY = (process.env.AGENT_API_KEY || "").trim();
+const AGENT_ID = (process.env.AGENT_ID || "STAND-01").trim();
+const PREFERRED_PRINTER = (process.env.PRINTER_NAME || "").trim();
+const ALLOW_VIRTUAL_PRINTER = String(process.env.ALLOW_VIRTUAL_PRINTER || "").toLowerCase() === "true";
+
+if (!API_KEY) {
+  console.error("ERROR: AGENT_API_KEY belum dikonfigurasi di environment atau .env.local.");
+  process.exit(1);
+}
+
+const VIRTUAL_PRINTER_PATTERNS = [
+  /microsoft print to pdf/i,
+  /microsoft xps/i,
+  /onenote/i,
+  /^fax$/i,
+  /adobe pdf/i,
+];
+
+function isVirtualPrinter(name) {
+  const n = String(name || "").trim();
+  if (!n) return true;
+  return VIRTUAL_PRINTER_PATTERNS.some((re) => re.test(n));
+}
+
+let lastPrinterCapabilityKey = "";
+let lastSkipReason = "";
+let processingJob = false;
+
+const POWERSHELL = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+const LIBREOFFICE_PATHS = [
+  "C:\\Program Files\\LibreOffice\\program\\soffice.com",
+  "C:\\Program Files (x86)\\LibreOffice\\program\\soffice.com",
+];
+
+function findLibreOffice() {
+  for (const p of LIBREOFFICE_PATHS) {
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+const jobsDir = path.join(__dirname, "jobs");
+fs.mkdirSync(jobsDir, { recursive: true });
+
+async function api(url, options = {}) {
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      "x-api-key": API_KEY,
+      "x-agent-id": AGENT_ID,
+      ...(options.headers || {}),
+    },
+  });
+
+  const text = await response.text();
 
   if (!response.ok) {
-    throw new Error(
-      "HTTP " +
-      response.status +
-      ": " +
-      text
-    );
+    throw new Error("HTTP " + response.status + ": " + text);
   }
 
-  return text
-    ? JSON.parse(text)
-    : {};
+  return text ? JSON.parse(text) : {};
 }
 
 async function powershell(command) {
-  const result =
-    await execFileAsync(
-      POWERSHELL,
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        command
-      ],
-      {
-        windowsHide: true,
-        maxBuffer: 1024 * 1024 * 10
-      }
-    );
-
+  const result = await execFileAsync(
+    POWERSHELL,
+    ["-NoProfile", "-NonInteractive", "-Command", command],
+    {
+      windowsHide: true,
+      maxBuffer: 1024 * 1024 * 10,
+      timeout: 15000,
+    }
+  );
   return result.stdout.trim();
 }
 
 function asArray(value) {
-  if (value == null) {
-    return [];
-  }
-
-  if (Array.isArray(value)) {
-    return value;
-  }
-
+  if (value == null) return [];
+  if (Array.isArray(value)) return value;
   return [value];
 }
 
 async function getPrinterInfo() {
-  const output =
-    await powershell(
-      "Get-CimInstance Win32_Printer " +
+  const output = await powershell(
+    "Get-CimInstance Win32_Printer " +
       "| Select-Object Name,Default,PrinterStatus,PrinterState,WorkOffline,DetectedErrorState,PrinterPaperNames " +
       "| ConvertTo-Json -Compress -Depth 5"
-    );
+  );
 
   if (!output) {
     return {
-      name: PRINTER,
+      name: "",
       paperSizes: [],
-      status: null
+      status: null,
+      isVirtual: true,
+      ready: false,
+      reason: "Tidak ada printer terdeteksi di Windows.",
     };
   }
 
   let printers;
-
   try {
-    printers = JSON.parse(output);
+    printers = asArray(JSON.parse(output)).filter(Boolean);
   } catch {
     printers = [];
   }
 
-  printers = asArray(printers);
-
   let chosen = null;
 
-  if (PRINTER) {
+  // 1. Jika PRINTER_NAME ditentukan, cari exact match lalu substring match (case-insensitive)
+  if (PREFERRED_PRINTER) {
+    const prefLower = PREFERRED_PRINTER.toLowerCase();
+    chosen =
+      printers.find((p) => String(p.Name || "").toLowerCase() === prefLower) ||
+      printers.find((p) => String(p.Name || "").toLowerCase().includes(prefLower)) ||
+      null;
+  }
+
+  // 2. Prioritaskan printer fisik yang terkoneksi (bukan virtual PDF/OneNote)
+  const physicalPrinters = printers.filter((p) => !isVirtualPrinter(p.Name));
+  if (!chosen && physicalPrinters.length > 0) {
+    chosen =
+      physicalPrinters.find(
+        (p) => p.Default === true || String(p.Default).toLowerCase() === "true"
+      ) ||
+      physicalPrinters.find((p) => !p.WorkOffline) ||
+      physicalPrinters[0];
+  }
+
+  // 3. Fallback ke virtual hanya jika ALLOW_VIRTUAL_PRINTER=true
+  if (!chosen && ALLOW_VIRTUAL_PRINTER) {
     chosen =
       printers.find(
-        p =>
-          p &&
-          String(p.Name || "") === PRINTER
-      ) || null;
+        (p) => p.Default === true || String(p.Default).toLowerCase() === "true"
+      ) ||
+      printers[0] ||
+      null;
   }
 
   if (!chosen) {
-    chosen =
-      printers.find(
-        p =>
-          p &&
-          (
-            p.Default === true ||
-            String(p.Default).toLowerCase() === "true"
-          )
-      ) || null;
+    return {
+      name: "",
+      paperSizes: [],
+      status: null,
+      isVirtual: true,
+      ready: false,
+      reason: PREFERRED_PRINTER
+        ? `Printer "${PREFERRED_PRINTER}" tidak ditemukan di Windows.`
+        : "Tidak ada printer fisik yang terhubung (hanya printer virtual seperti Microsoft Print to PDF).",
+    };
   }
 
-  if (!chosen) {
-    chosen =
-      printers[0] || null;
+  const name = String(chosen.Name || "");
+  const virtual = isVirtualPrinter(name);
+  const workOffline = Boolean(chosen.WorkOffline);
+  const printerStatus = chosen.PrinterStatus ?? null;
+  const errorState = chosen.DetectedErrorState ?? 0;
+
+  let ready = true;
+  let reason = "";
+
+  if (virtual && !ALLOW_VIRTUAL_PRINTER) {
+    ready = false;
+    reason = `Printer "${name}" adalah printer virtual.`;
+  } else if (workOffline || printerStatus === 7) {
+    ready = false;
+    reason = `Printer "${name}" sedang offline.`;
+  } else if (errorState && errorState !== 0 && errorState !== 2) {
+    // 0 = Unknown, 2 = No Error pada WMI Win32_Printer.DetectedErrorState
+    ready = false;
+    reason = `Printer "${name}" melaporkan error state (${errorState}).`;
   }
 
   return {
-    name:
-      chosen?.Name ||
-      PRINTER ||
-      "",
-
-    paperSizes:
-      asArray(
-        chosen?.PrinterPaperNames
-      )
-      .filter(Boolean)
-      .map(String),
-
-    status: chosen
-      ? {
-          PrinterStatus:
-            chosen.PrinterStatus ?? null,
-
-          PrinterState:
-            chosen.PrinterState ?? null,
-
-          WorkOffline:
-            chosen.WorkOffline ?? null,
-
-          ErrorState:
-            chosen.DetectedErrorState ?? null
-        }
-      : null
+    name,
+    paperSizes: asArray(chosen.PrinterPaperNames).filter(Boolean).map(String),
+    status: {
+      PrinterStatus: printerStatus,
+      PrinterState: chosen.PrinterState ?? null,
+      WorkOffline: workOffline,
+      ErrorState: errorState,
+    },
+    isVirtual: virtual,
+    ready,
+    reason,
   };
 }
 
 async function syncPrinter() {
   try {
-    const printer =
-      await getPrinterInfo();
+    const printer = await getPrinterInfo();
 
-    await api(
-      SERVER +
-      "/api/agent/printer",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type":
-            "application/json"
-        },
-        body: JSON.stringify(
-          printer
-        )
-      }
-    );
+    await api(SERVER + "/api/agent/printer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: printer.name,
+        paperSizes: printer.paperSizes,
+        status: printer.status,
+      }),
+    });
 
     const stablePaperSizes = [...new Set((printer.paperSizes || []).map(String))].sort();
     const capabilityKey = JSON.stringify({
       name: printer.name || "",
-      paperSizes: stablePaperSizes
+      ready: printer.ready,
+      reason: printer.reason || "",
+      paperSizes: stablePaperSizes,
     });
 
     if (capabilityKey !== lastPrinterCapabilityKey) {
       lastPrinterCapabilityKey = capabilityKey;
-      console.log("Printer:", printer.name || "(tidak ditemukan)");
+      console.log("Printer:", printer.name || "(tidak ada printer fisik terhubung)");
+      console.log("Status siap cetak:", printer.ready ? "SIAP" : `BELUM SIAP (${printer.reason})`);
       console.log(
         "Kertas driver:",
-        stablePaperSizes.length
-          ? stablePaperSizes.join(", ")
-          : "(tidak tersedia)"
+        stablePaperSizes.length ? stablePaperSizes.join(", ") : "(tidak tersedia)"
       );
     }
-
   } catch (error) {
-    processingJob = false;
-    console.error(
-      "Printer capability error:",
-      error?.message || error
-    );
+    console.error("Printer capability error:", error?.message || error);
   }
 }
 
 async function printerStatus() {
   try {
     const printer = await getPrinterInfo();
-
-    if (!printer.name) {
-      return;
-    }
-
-    await api(
-      SERVER + "/api/agent/printer",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify(printer)
-      }
-    );
+    await api(SERVER + "/api/agent/printer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: printer.name,
+        paperSizes: printer.paperSizes,
+        status: printer.status,
+      }),
+    });
   } catch (error) {
-    console.error(
-      "Printer status error:",
-      error?.message || error
-    );
+    console.error("Printer status error:", error?.message || error);
   }
 }
 
+function resolvePaperSize(requestedSize, driverPaperSizes) {
+  const req = String(requestedSize || "A4").trim();
+  const list = Array.isArray(driverPaperSizes) ? driverPaperSizes : [];
+  if (!list.length) return req === "F4" ? undefined : req;
 
-async function imageToPdf(imageFile,pdfFile,size,orientation="portrait") {
+  const exact = list.find((s) => s.toLowerCase() === req.toLowerCase());
+  if (exact) return exact;
+
+  if (req.toUpperCase() === "F4") {
+    const folioMatch = list.find((s) =>
+      /f4|folio|215\s*x\s*330|8\.5\s*x\s*13|legal/i.test(s)
+    );
+    if (folioMatch) return folioMatch;
+  }
+
+  if (req.toUpperCase() === "A4") {
+    const a4Match = list.find((s) => /\ba4\b/i.test(s));
+    if (a4Match) return a4Match;
+  }
+
+  return undefined;
+}
+
+async function imageToPdf(imageFile, pdfFile, size, orientation = "portrait") {
   const sizes = {
     A4: [595.28, 841.89],
-    F4: [612, 936]
+    F4: [612, 936],
   };
   let page = sizes[String(size || "A4")] || sizes.A4;
   if (orientation === "landscape") page = [page[1], page[0]];
-  await new Promise((resolve,reject) => {
+
+  await new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: page, margin: 0 });
     const out = fs.createWriteStream(pdfFile);
     out.on("finish", resolve);
@@ -271,237 +313,230 @@ async function imageToPdf(imageFile,pdfFile,size,orientation="portrait") {
     doc.image(imageFile, 0, 0, {
       fit: [page[0], page[1]],
       align: "center",
-      valign: "center"
+      valign: "center",
     });
     doc.end();
   });
 }
 
-async function nativePrint(file, job, printerName) {
+async function textToPdf(textFile, pdfFile, size, orientation = "portrait") {
+  const sizes = {
+    A4: [595.28, 841.89],
+    F4: [612, 936],
+  };
+  let page = sizes[String(size || "A4")] || sizes.A4;
+  if (orientation === "landscape") page = [page[1], page[0]];
+  const content = fs.readFileSync(textFile, "utf8");
+
+  await new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: page, margin: 40 });
+    const out = fs.createWriteStream(pdfFile);
+    out.on("finish", resolve);
+    out.on("error", reject);
+    doc.on("error", reject);
+    doc.pipe(out);
+    doc.font("Courier").fontSize(10).text(content, {
+      width: page[0] - 80,
+    });
+    doc.end();
+  });
+}
+
+async function officeToPdf(officeFile, jobId) {
+  const soffice = findLibreOffice();
+  if (!soffice) {
+    throw new Error(
+      "Dokumen Office (.doc/.docx/.xls/.xlsx/.ppt/.pptx) membutuhkan LibreOffice terpasang di komputer Print Agent."
+    );
+  }
+  const outDir = path.join(os.tmpdir(), `self-printv-agent-${jobId}`);
+  const profileDir = path.join(outDir, "profile");
+  fs.mkdirSync(profileDir, { recursive: true });
+  const profileUrl = "file:///" + profileDir.replace(/\\/g, "/");
+
+  try {
+    await execFileAsync(
+      soffice,
+      [
+        "-env:UserInstallation=" + profileUrl,
+        "--headless",
+        "--convert-to",
+        "pdf",
+        "--outdir",
+        outDir,
+        officeFile,
+      ],
+      { windowsHide: true, timeout: 120000, maxBuffer: 4 * 1024 * 1024 }
+    );
+    const pdfName = path.basename(officeFile, path.extname(officeFile)) + ".pdf";
+    const generated = path.join(outDir, pdfName);
+    if (!fs.existsSync(generated)) {
+      throw new Error("Konversi Office ke PDF gagal menghasilkan file.");
+    }
+    const target = path.join(jobsDir, `${jobId}-converted.pdf`);
+    fs.copyFileSync(generated, target);
+    return target;
+  } finally {
+    fs.rmSync(outDir, { recursive: true, force: true });
+  }
+}
+
+async function printDocument(file, job, printerInfo) {
   const ext = path.extname(file).toLowerCase();
   let printFile = file;
   let temporaryPdf = null;
 
-  console.log("=== NATIVE PRINT START ===");
-  console.log("SOURCE:", file);
-  console.log("SOURCE EXISTS:", fs.existsSync(file));
-  console.log("PRINTER:", printerName || PRINTER || "EPSON L3210 Series");
-  console.log("SIZE:", job.size);
-  console.log("COPIES:", job.copies);
-
-  if (ext === ".png" || ext === ".jpg" || ext === ".jpeg") {
-    temporaryPdf = path.join(jobsDir, String(job.id) + "-print.pdf");
-    console.log("CONVERTING IMAGE TO:", temporaryPdf);
-    await imageToPdf(file, temporaryPdf, job.size, job.orientation);
-    printFile = temporaryPdf;
-    console.log("PDF EXISTS:", fs.existsSync(printFile));
-    console.log("PDF SIZE:", fs.existsSync(printFile) ? fs.statSync(printFile).size : 0);
-  }
-
-  const targetPrinter = printerName || PRINTER || "EPSON L3210 Series";
-  console.log("PRINT FILE:", printFile);
-  console.log("PRINT TARGET:", targetPrinter);
-  console.log("CALLING PDF-TO-PRINTER...");
-
   try {
-    await print(printFile, {
-      printer: targetPrinter,
-      copies: Number(job.copies) || 1,
-      pages: job.pages && job.pages !== "all" ? job.pages : undefined,
-      monochrome: job.color === "bw",
-      silent: false
-    });
-    console.log("PDF-TO-PRINTER RETURNED OK");
-  } catch (error) {
-    console.error("PDF-TO-PRINTER ERROR:", error?.message || error);
-    throw error;
-  }
-
-  if (temporaryPdf) try { fs.unlinkSync(temporaryPdf); console.log("TEMP PDF DELETED:", temporaryPdf); } catch (e) { console.error("TEMP PDF CLEANUP ERROR:", e?.message || e); }
-  console.log("=== NATIVE PRINT END ===");
-}
-let processingJob = false;
-
-async function processJob() {
-  if (processingJob) return;
-  processingJob = true;
-  let active = null;
-
-  try {
-    const result =
-      await api(
-        SERVER +
-        "/api/agent/jobs/next"
-      );
-
-    if (!result.job) {
-      processingJob = false;
-      return;
-    }
-
-    const job =
-      result.job;
-
-    active = job;
-
-    console.log(
-      "JOB",
-      job.id,
-      job.original_name,
-      job.copies,
-      job.size,
-      job.pages
-    );
-
-    const ext =
-      path
-        .extname(
-          job.original_name || ""
-        )
-        .toLowerCase() ||
-      ".bin";
-
-    const local =
-      path.join(
-        jobsDir,
-        String(job.id) +
-        ext
-      );
-
-    const download =
-      await fetch(
-        new URL(
-          job.file_url,
-          SERVER
-        ),
-        {
-headers: {
-  "x-api-key":
-    API_KEY,
-  "x-agent-id":
-    AGENT_ID
-}        }
-      );
-
-    if (!download.ok) {
-      throw new Error(
-        "Download gagal " +
-        download.status
-      );
-    }
-
-    fs.writeFileSync(
-      local,
-      Buffer.from(
-        await download.arrayBuffer()
-      )
-    );
-
-    await api(
-      SERVER +
-      "/api/agent/jobs/" +
-      job.id +
-      "/printing",
-      {
-        method: "POST",
-        body: "{}"
-      }
-    );
-
     if (ext === ".pdf") {
-      await print(local, {
-        printer: PRINTER || undefined,
-        copies: Number(job.copies) || 1,
-        pages: job.pages && job.pages !== "all" ? job.pages : undefined,
- monochrome: job.color === "bw",
- orientation: job.orientation === "landscape" ? "landscape" : "portrait",
- silent: true
- });
+      printFile = file;
+    } else if (ext === ".png" || ext === ".jpg" || ext === ".jpeg") {
+      temporaryPdf = path.join(jobsDir, `${job.id}-print.pdf`);
+      await imageToPdf(file, temporaryPdf, job.size, job.orientation);
+      printFile = temporaryPdf;
+    } else if (ext === ".txt") {
+      temporaryPdf = path.join(jobsDir, `${job.id}-print.pdf`);
+      await textToPdf(file, temporaryPdf, job.size, job.orientation);
+      printFile = temporaryPdf;
+    } else if ([".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx"].includes(ext)) {
+      temporaryPdf = await officeToPdf(file, job.id);
+      printFile = temporaryPdf;
     } else {
-      console.log(
-        "Native print:",
-        ext
-      );
-
-      if (
-        job.pages &&
-        job.pages !== "all"
-      ) {
-        console.log(
-          "Page range format non-PDF:",
-          job.pages
-        );
-      }
-
-      await nativePrint(
-        local,
-        job,
-        (await getPrinterInfo()).name
-      );
+      throw new Error(`Format file "${ext}" belum didukung untuk cetak otomatis di Print Agent.`);
     }
 
-    await api(
-      SERVER +
-      "/api/agent/jobs/" +
-      job.id +
-      "/complete",
-      {
-        method: "POST",
-        body: "{}"
-      }
-    );
+    const paperSize = resolvePaperSize(job.size, printerInfo.paperSizes);
+    const printOptions = {
+      printer: printerInfo.name,
+      copies: Math.max(1, Number(job.copies) || 1),
+      pages: job.pages && job.pages !== "all" ? String(job.pages) : undefined,
+      monochrome: job.color === "bw",
+      orientation: job.orientation === "landscape" ? "landscape" : "portrait",
+      paperSize,
+      silent: true,
+    };
 
-    try {
-      fs.unlinkSync(local);
-    } catch {}
-  } catch (error) {
-    console.error(
-      "PRINT AGENT ERROR",
-      error
-    );
+    console.log("PRINT START:", {
+      jobId: job.id,
+      printer: printerInfo.name,
+      file: path.basename(printFile),
+      copies: printOptions.copies,
+      pages: printOptions.pages || "all",
+      monochrome: printOptions.monochrome,
+      orientation: printOptions.orientation,
+      paperSize: paperSize || "(driver default)",
+    });
 
-    if (active) {
+    await print(printFile, printOptions);
+    console.log("PRINT SENT TO SPOOLER OK:", job.id);
+  } finally {
+    if (temporaryPdf) {
       try {
-        await api(
-          SERVER +
-          "/api/agent/jobs/" +
-          active.id +
-          "/failed",
-          {
-            method: "POST",
-            body: "{}"
-          }
-        );
+        fs.unlinkSync(temporaryPdf);
       } catch {}
     }
   }
 }
 
+async function processJob() {
+  if (processingJob) return;
+  processingJob = true;
+  let active = null;
+  let localFile = null;
+
+  try {
+    const printerInfo = await getPrinterInfo();
+    if (!printerInfo.ready) {
+      if (printerInfo.reason !== lastSkipReason) {
+        lastSkipReason = printerInfo.reason;
+        console.warn("Menunggu printer siap:", printerInfo.reason);
+      }
+      return;
+    }
+    lastSkipReason = "";
+
+    const result = await api(SERVER + "/api/agent/jobs/next");
+    if (!result.job) {
+      return;
+    }
+
+    const job = result.job;
+    active = job;
+
+    console.log(
+      "CLAIMED JOB:",
+      job.id,
+      job.original_name,
+      `copies=${job.copies}`,
+      `size=${job.size}`,
+      `pages=${job.pages}`
+    );
+
+    const ext = path.extname(job.original_name || "").toLowerCase() || ".bin";
+    localFile = path.join(jobsDir, `${job.id}${ext}`);
+
+    const download = await fetch(new URL(job.file_url, SERVER), {
+      headers: {
+        "x-api-key": API_KEY,
+        "x-agent-id": AGENT_ID,
+      },
+    });
+
+    if (!download.ok) {
+      throw new Error("Download gagal HTTP " + download.status);
+    }
+
+    fs.writeFileSync(localFile, Buffer.from(await download.arrayBuffer()));
+
+    await api(SERVER + "/api/agent/jobs/" + encodeURIComponent(job.id) + "/printing", {
+      method: "POST",
+      body: "{}",
+    });
+
+    await printDocument(localFile, job, printerInfo);
+
+    await api(SERVER + "/api/agent/jobs/" + encodeURIComponent(job.id) + "/complete", {
+      method: "POST",
+      body: "{}",
+    });
+  } catch (error) {
+    console.error("PRINT AGENT ERROR:", error?.message || error);
+
+    if (active) {
+      try {
+        await api(SERVER + "/api/agent/jobs/" + encodeURIComponent(active.id) + "/failed", {
+          method: "POST",
+          body: "{}",
+        });
+      } catch (reportErr) {
+        console.error("GAGAL LAPOR STATUS FAILED:", reportErr?.message || reportErr);
+      }
+    }
+  } finally {
+    if (localFile) {
+      try {
+        fs.unlinkSync(localFile);
+      } catch {}
+    }
+    processingJob = false;
+  }
+}
+
 async function main() {
-  console.log(
-    "PRINT AGENT V2 - WINDOWS PRINTER"
-  );
+  console.log("========================================");
+  console.log("  SELF PRINTV - WINDOWS PRINT AGENT");
+  console.log("========================================");
+  console.log("Server   :", SERVER);
+  console.log("Agent ID :", AGENT_ID);
+  console.log("Target   :", PREFERRED_PRINTER || "(otomatis printer fisik terkoneksi)");
+  console.log("LibreOff :", findLibreOffice() || "(tidak terpasang - Office docs diblokir)");
 
   await syncPrinter();
 
-  setInterval(
-    syncPrinter,
-    30000
-  );
-
-  setInterval(
-    printerStatus,
-    5000
-  );
-
-  setInterval(
-    processJob,
-    3000
-  );
+  setInterval(syncPrinter, 30000);
+  setInterval(printerStatus, 5000);
+  setInterval(processJob, 3000);
 
   await processJob();
 }
 
 main();
-
-

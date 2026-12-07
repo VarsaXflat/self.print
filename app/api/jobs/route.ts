@@ -1,8 +1,17 @@
 import { getSupabase } from "@/lib/supabase-server";
 import { NextResponse } from "next/server";
 import { randomBytes } from "crypto";
+import { detectPageCount } from "./page-counter";
 
-const allowed = [
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const maxDuration = 60;
+
+const SAFE_STORAGE_PATH = /^jobs\/[a-z0-9-]+\/[a-z0-9-]+\.[a-z0-9]+$/i;
+const SAFE_JOB_ID = /^[a-z0-9-]+$/i;
+
+const allowedMimeTypes = new Set([
   "application/pdf",
   "image/jpeg",
   "image/png",
@@ -14,7 +23,81 @@ const allowed = [
   "application/vnd.ms-powerpoint",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   "text/plain",
-];
+]);
+
+const allowedExtensions = new Set([
+  ".pdf",
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".webp",
+  ".doc",
+  ".docx",
+  ".xls",
+  ".xlsx",
+  ".ppt",
+  ".pptx",
+  ".txt",
+]);
+
+const countableExtensions = new Set([
+  ".pdf",
+  ".doc",
+  ".docx",
+  ".xls",
+  ".xlsx",
+  ".ppt",
+  ".pptx",
+  ".txt",
+]);
+
+const ALLOWED_MEDIA = new Set([
+  "hvs",
+  "matte",
+  "premium_glossy",
+  "photo_glossy",
+  "other",
+]);
+
+const ALLOWED_SIZES = new Set(["A4", "F4", "custom"]);
+
+function sanitizeJobForConsumer(job: any, isOwner: boolean) {
+  const base = {
+    id: job.id,
+    sender_name: job.sender_name,
+    original_name: job.original_name,
+    status: job.status,
+    status_detail: job.status_detail,
+    copies: job.copies,
+    detected_pages: job.detected_pages,
+    selected_pages: job.selected_pages,
+    total_sheets: job.total_sheets,
+    created_at: job.created_at,
+    updated_at: job.updated_at,
+  };
+
+  if (!isOwner) {
+    return base;
+  }
+
+  return {
+    ...base,
+    chat_token: job.chat_token,
+    media: job.media,
+    size: job.size,
+    color: job.color,
+    orientation: job.orientation,
+    pages: job.pages,
+    laminating: job.laminating,
+    price_per_sheet: job.price_per_sheet,
+    laminating_price_per_sheet: job.laminating_price_per_sheet,
+    total_price: job.total_price,
+    history_expires_at: job.history_expires_at,
+    manual_processing: job.manual_processing,
+    paper_alert_pending: job.paper_alert_pending,
+    paper_verified: job.paper_verified,
+  };
+}
 
 const defaultSettings = {
   maintenance: false,
@@ -131,19 +214,13 @@ export async function GET(req: Request) {
 
     const now = Date.now();
 
-    const visibleJobs = (jobs || []).filter(
-      (job: any) => {
-        const status =
-          String(job.status || "");
+    const visibleJobs = (jobs || [])
+      .filter((job: any) => {
+        const status = String(job.status || "");
 
-        const active =
-          [
-            "queued",
-            "claimed",
-            "printing",
-          ].includes(status);
+        const active = ["queued", "claimed", "printing"].includes(status);
 
-        // Queue aktif tetap terlihat umum.
+        // Queue aktif tetap terlihat umum (tanpa data privat).
         if (active) {
           return true;
         }
@@ -151,9 +228,7 @@ export async function GET(req: Request) {
         // History hanya milik device ini.
         if (
           !deviceToken ||
-          String(
-            job.consumer_device_token || ""
-          ) !== deviceToken
+          String(job.consumer_device_token || "") !== deviceToken
         ) {
           return false;
         }
@@ -163,17 +238,16 @@ export async function GET(req: Request) {
           return false;
         }
 
-        const expiresAt =
-          new Date(
-            job.history_expires_at
-          ).getTime();
+        const expiresAt = new Date(job.history_expires_at).getTime();
 
-        return (
-          Number.isFinite(expiresAt) &&
-          expiresAt > now
-        );
-      }
-    );
+        return Number.isFinite(expiresAt) && expiresAt > now;
+      })
+      .map((job: any) => {
+        const isOwner =
+          Boolean(deviceToken) &&
+          String(job.consumer_device_token || "") === deviceToken;
+        return sanitizeJobForConsumer(job, isOwner);
+      });
 
     return NextResponse.json(
       {
@@ -245,171 +319,204 @@ export async function POST(req: Request) {
       );
     }
 
-const form = await req.formData();
+    const contentType = req.headers.get("content-type") || "";
+    const isJson = contentType.includes("application/json");
 
-const consumerDeviceToken = String(
-  form.get("consumer_device_token") || ""
-).trim();
+    let consumerDeviceToken = "";
+    let senderName = "";
+    let senderPhone = "";
+    let rawCopies = 1;
+    let rawColor = "bw";
+    let rawMedia = s.defaultMedia || "hvs";
+    let rawSize = s.defaultPaper || "A4";
+    let rawOrientation = "portrait";
+    let pages = "all";
+    let laminating = false;
+    let nativeSettings = true;
+    let note = "";
 
-const file = form.get("file");
+    let id = "";
+    let ext = "";
+    let filename = "";
+    let originalName = "";
+    let storagePath = "";
+    let fileBuffer: Buffer | null = null;
+    let uploadedByClient = false;
 
-    const senderName = String(
-      form.get("sender_name") || ""
-    ).trim();
+    const supabase = getSupabase();
 
-    const senderPhone = String(
-      form.get("sender_phone") || ""
-    ).trim();
+    if (isJson) {
+      const body = await req.json().catch(() => ({}));
+      consumerDeviceToken = String(body.consumer_device_token || "").trim();
+      senderName = String(body.sender_name || "").trim();
+      senderPhone = String(body.sender_phone || "").trim();
+      rawCopies = Number(body.copies || 1);
+      rawColor = String(body.color || "bw").toLowerCase();
+      rawMedia = String(body.media || s.defaultMedia || "hvs").toLowerCase();
+      rawSize = String(body.size || s.defaultPaper || "A4");
+      rawOrientation = String(body.orientation || "portrait").toLowerCase();
+      pages = String(body.pages || "all").trim() || "all";
+      laminating = Boolean(body.laminating === true || String(body.laminating) === "true");
+      nativeSettings = body.native_settings === undefined ? true : Boolean(body.native_settings === true || String(body.native_settings) === "true");
+      note = String(body.note || "").trim();
 
-    if (!senderName) {
+      id = String(body.job_id || "").trim();
+      storagePath = String(body.storage_path || "").trim();
+      originalName = String(body.original_name || "").trim();
+      filename = String(body.filename || "").trim();
+      ext = String(body.ext || "").toLowerCase().trim();
+      uploadedByClient = true;
+
+      if (!senderName) {
+        return NextResponse.json({ error: "Nama pengirim wajib diisi." }, { status: 400 });
+      }
+      if (!consumerDeviceToken) {
+        return NextResponse.json(
+          { error: "Identitas perangkat tidak ditemukan. Silakan muat ulang halaman." },
+          { status: 400 }
+        );
+      }
+      if (!SAFE_JOB_ID.test(id) || !SAFE_STORAGE_PATH.test(storagePath) || !allowedExtensions.has(ext)) {
+        return NextResponse.json({ error: "Data file unggahan tidak valid." }, { status: 400 });
+      }
+      if (!filename) {
+        filename = `${id}${ext}`;
+      }
+      if (!originalName) {
+        originalName = filename;
+      }
+
+      const { data: downloaded, error: dlError } = await supabase.storage
+        .from("print-files")
+        .download(storagePath);
+
+      if (dlError || !downloaded) {
+        return NextResponse.json(
+          { error: "File unggahan tidak ditemukan di penyimpanan." },
+          { status: 400 }
+        );
+      }
+
+      fileBuffer = Buffer.from(await downloaded.arrayBuffer());
+      if (fileBuffer.length <= 0 || fileBuffer.length > 50 * 1024 * 1024) {
+        await supabase.storage.from("print-files").remove([storagePath]);
+        return NextResponse.json({ error: "Ukuran file tidak valid (maksimum 50 MB)." }, { status: 400 });
+      }
+    } else {
+      const form = await req.formData();
+
+      consumerDeviceToken = String(form.get("consumer_device_token") || "").trim();
+      const file = form.get("file");
+      senderName = String(form.get("sender_name") || "").trim();
+      senderPhone = String(form.get("sender_phone") || "").trim();
+      rawCopies = Number(form.get("copies") || 1);
+      rawColor = String(form.get("color") || "bw").toLowerCase();
+      rawMedia = String(form.get("media") || s.defaultMedia || "hvs").toLowerCase();
+      rawSize = String(form.get("size") || s.defaultPaper || "A4");
+      rawOrientation = String(form.get("orientation") || "portrait").toLowerCase();
+      pages = String(form.get("pages") || "all").trim() || "all";
+      laminating = String(form.get("laminating") || "false") === "true";
+      nativeSettings = String(form.get("native_settings") || "true") === "true";
+      note = String(form.get("note") || "").trim();
+
+      if (!senderName) {
+        return NextResponse.json({ error: "Nama pengirim wajib diisi." }, { status: 400 });
+      }
+      if (!consumerDeviceToken) {
+        return NextResponse.json(
+          { error: "Identitas perangkat tidak ditemukan. Silakan muat ulang halaman." },
+          { status: 400 }
+        );
+      }
+      if (!(file instanceof File)) {
+        return NextResponse.json({ error: "File wajib dipilih." }, { status: 400 });
+      }
+      if (file.size <= 0) {
+        return NextResponse.json({ error: "File kosong." }, { status: 400 });
+      }
+      if (file.size > 50 * 1024 * 1024) {
+        return NextResponse.json({ error: "Ukuran maksimum 50 MB." }, { status: 400 });
+      }
+
+      const rawExt = (file.name.split(".").pop() || "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "");
+      ext = rawExt ? `.${rawExt}` : "";
+
+      const mimeAllowed =
+        !file.type ||
+        file.type === "application/octet-stream" ||
+        allowedMimeTypes.has(file.type);
+      if (!allowedExtensions.has(ext) || !mimeAllowed) {
+        return NextResponse.json({ error: "Format file belum didukung." }, { status: 400 });
+      }
+
+      id = `${Date.now()}-${randomBytes(3).toString("hex")}`;
+      filename = `${id}${ext}`;
+      originalName = file.name;
+      storagePath = `jobs/${id}/${filename}`;
+      fileBuffer = Buffer.from(await file.arrayBuffer());
+
+      const { error: storageError } = await supabase.storage
+        .from("print-files")
+        .upload(storagePath, fileBuffer, {
+          contentType: file.type || "application/octet-stream",
+          upsert: false,
+        });
+
+      if (storageError) {
+        console.error("SUPABASE STORAGE UPLOAD FAILED:", storageError);
+        return NextResponse.json({ error: "File gagal disimpan ke server." }, { status: 500 });
+      }
+    }
+
+    let detectedPages = 1;
+    if (countableExtensions.has(ext)) {
+      try {
+        detectedPages = Math.max(1, await detectPageCount(fileBuffer!, ext));
+      } catch (err) {
+        console.error("SERVER PAGE COUNT ERROR:", err);
+        await supabase.storage.from("print-files").remove([storagePath]);
+        return NextResponse.json(
+          {
+            error:
+              "Jumlah halaman dokumen gagal dibaca. Pastikan file tidak rusak atau terenkripsi.",
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    if (!Number.isInteger(rawCopies) || rawCopies < 1 || rawCopies > 500) {
+      if (uploadedByClient || storagePath) {
+        await supabase.storage.from("print-files").remove([storagePath]);
+      }
       return NextResponse.json(
-        {
-          error:
-            "Nama pengirim wajib diisi.",
-        },
+        { error: "Jumlah salinan harus antara 1 sampai 500." },
         { status: 400 }
       );
     }
-if (!consumerDeviceToken) {
-  return NextResponse.json(
-    {
-      error:
-        "Identitas perangkat tidak ditemukan. Silakan muat ulang halaman.",
-    },
-    { status: 400 }
-  );
-}
-    if (!(file instanceof File)) {
-      return NextResponse.json(
-        {
-          error:
-            "File wajib dipilih.",
-        },
-        { status: 400 }
-      );
-    }
-
-    if (!allowed.includes(file.type)) {
-      return NextResponse.json(
-        {
-          error:
-            "Format file belum didukung.",
-        },
-        { status: 400 }
-      );
-    }
-
-    if (file.size > 50 * 1024 * 1024) {
-      return NextResponse.json(
-        {
-          error:
-            "Ukuran maksimum 50 MB.",
-        },
-        { status: 400 }
-      );
-    }
-
-    const id = Date.now().toString();
-
-    const ext =
-      "." +
-      (
-        file.name.split(".").pop() || ""
-      ).toLowerCase();
-
-    const filename = `${id}${ext}`;
-
-    const fileBuffer = Buffer.from(
-      await file.arrayBuffer()
-    );
-
-    const detectedPages = Math.max(
-      1,
-      Number(
-        form.get("detected_pages") || 0
-      )
-    );
-
-    if (!detectedPages) {
-      return NextResponse.json(
-        {
-          error:
-            "Jumlah halaman belum dihitung saat upload.",
-        },
-        { status: 400 }
-      );
-    }
-
-    const copies = Math.max(
-      1,
-      Number(form.get("copies") || 1)
-    );
-
-    const color = String(
-      form.get("color") || "bw"
-    );
-
-    const media = String(
-      form.get("media") ||
-        s.defaultMedia ||
-        "hvs"
-    );
-
-    const size = String(
-      form.get("size") ||
-        s.defaultPaper ||
-        "A4"
-    );
-
-    const orientation =
-      String(
-        form.get("orientation") ||
-          "portrait"
-      ).toLowerCase() === "landscape"
-        ? "landscape"
-        : "portrait";
-
-    const pages =
-      String(
-        form.get("pages") || "all"
-      ).trim() || "all";
-
-    const laminating =
-      String(
-        form.get("laminating") || "false"
-      ) === "true";
-
-    const nativeSettings =
-      String(
-        form.get("native_settings") || "true"
-      ) === "true";
-
-    const note = String(
-      form.get("note") || ""
-    ).trim();
-
+    const copies = rawCopies;
+    const color = rawColor === "color" ? "color" : "bw";
+    const media = ALLOWED_MEDIA.has(rawMedia) ? rawMedia : "hvs";
+    const size = ALLOWED_SIZES.has(rawSize) ? rawSize : "A4";
+    const orientation = rawOrientation === "landscape" ? "landscape" : "portrait";
     const customSize = size === "custom";
 
     if (customSize && !note) {
+      await supabase.storage.from("print-files").remove([storagePath]);
       return NextResponse.json(
-        {
-          error:
-            "Ukuran Custom wajib dijelaskan pada Note / Catatan.",
-        },
+        { error: "Ukuran Custom wajib dijelaskan pada Note / Catatan." },
         { status: 400 }
       );
     }
 
-    const requestedPages =
-      countSelectedPages(pages);
+    const requestedPages = countSelectedPages(pages);
 
     const selectedPages =
       requestedPages === null
         ? detectedPages
-        : Math.min(
-            requestedPages,
-            detectedPages
-          );
+        : Math.min(requestedPages, detectedPages);
 
     const pricePerSheet = Math.max(
       0,
@@ -418,75 +525,27 @@ if (!consumerDeviceToken) {
           ? color === "color"
             ? s.prices?.color ?? 1000
             : s.prices?.hvs ?? 500
+          : media === "matte"
+          ? s.prices?.matte ?? s.prices?.other ?? 1000
           : s.prices?.other ?? 1000
       ) || 0
     );
 
     const sheetsPerCopy = selectedPages;
-
-    const totalSheets =
-      sheetsPerCopy * copies;
-
-    const laminatingPricePerSheet =
-      laminating ? 5000 : 0;
-
-    const total =
-      (
-        pricePerSheet +
-        laminatingPricePerSheet
-      ) * totalSheets;
-
-    const chatToken =
-      randomBytes(32).toString("hex");
-
-    const storagePath =
-      `jobs/${id}/${filename}`;
-
-    const supabase = getSupabase();
-
-    const {
-      error: storageError,
-    } = await supabase.storage
-      .from("print-files")
-      .upload(
-        storagePath,
-        fileBuffer,
-        {
-          contentType:
-            file.type ||
-            "application/octet-stream",
-          upsert: false,
-        }
-      );
-
-    if (storageError) {
-      console.error(
-        "SUPABASE STORAGE UPLOAD FAILED:",
-        storageError
-      );
-
-      return NextResponse.json(
-        {
-          error:
-            "File gagal disimpan ke server.",
-        },
-        { status: 500 }
-      );
-    }
-
-    const now =
-      new Date().toISOString();
-
-const historyExpiresAt = null;
+    const totalSheets = sheetsPerCopy * copies;
+    const laminatingPricePerSheet = laminating ? 5000 : 0;
+    const total = (pricePerSheet + laminatingPricePerSheet) * totalSheets;
+    const chatToken = randomBytes(32).toString("hex");
+    const now = new Date().toISOString();
+    const historyExpiresAt = null;
 
     const job = {
       id,
       sender_name: senderName,
       sender_phone: senderPhone,
       chat_token: chatToken,
-      consumer_device_token:
-  consumerDeviceToken,
-      original_name: file.name,
+      consumer_device_token: consumerDeviceToken,
+      original_name: originalName,
       filename,
       ext,
       storage_path: storagePath,

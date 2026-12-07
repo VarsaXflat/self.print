@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { adminOk } from "../../../_util";
 import { getSupabase } from "@/lib/supabase-server";
 
 export const dynamic = "force-dynamic";
@@ -20,10 +21,7 @@ export async function POST(
     };
   }
 ) {
-  const pin =
-    req.headers.get("x-admin-pin");
-
-  if (pin !== process.env.ADMIN_PIN) {
+  if (!(await adminOk(req))) {
     return NextResponse.json(
       { error: "Unauthorized" },
       { status: 401 }
