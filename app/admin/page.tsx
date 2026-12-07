@@ -336,6 +336,19 @@ export default function AdminPage() {
     }
   }, [ok, role, standId, standPin, pin]);
 
+  const activeQueueJobs = useMemo(
+    () =>
+      jobs
+        .filter((j) =>
+          ["queued", "claimed", "printing"].includes(String(j.status || ""))
+        )
+        .sort(
+          (a, b) =>
+            new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+        ),
+    [jobs]
+  );
+
   const alertJobs = useMemo(
     () =>
       jobs.filter(
@@ -1528,6 +1541,90 @@ export default function AdminPage() {
                 Setelah instalasi 1-klik dengan Auto-Start Background, Print Agent otomatis berjalan di laptop stand.
                 Anda cukup klik tombol <b>ON / OFF</b> di atas dari web (bahkan dari HP), lalu browser boleh ditutup.
               </p>
+            </div>
+
+            <div className="settings-panel">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10 }}>
+                <h2 style={{ margin: 0, fontSize: 15 }}>
+                  Preview Antrean Cetak ({activeQueueJobs.length})
+                </h2>
+                <a
+                  href="/queue"
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ fontSize: 12, color: "var(--brand-deep)", textDecoration: "none", fontWeight: 600 }}
+                >
+                  Lihat tampilan penuh →
+                </a>
+              </div>
+
+              {activeQueueJobs.length === 0 ? (
+                <div className="muted" style={{ fontSize: 12 }}>
+                  Tidak ada dokumen yang sedang mengantre saat ini.
+                </div>
+              ) : (
+                <div style={{ display: "grid", gap: 6, maxHeight: 220, overflowY: "auto" }}>
+                  {activeQueueJobs.slice(0, 6).map((q, idx) => (
+                    <div
+                      key={q.id}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 10,
+                        padding: "8px 10px",
+                        borderRadius: 8,
+                        border: "1px solid var(--border)",
+                        background: "var(--background)",
+                        fontSize: 12,
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                        <span
+                          style={{
+                            display: "inline-grid",
+                            placeItems: "center",
+                            width: 22,
+                            height: 22,
+                            borderRadius: 6,
+                            background: "var(--primary)",
+                            color: "var(--primary-foreground)",
+                            fontSize: 11,
+                            fontWeight: 700,
+                            flexShrink: 0,
+                          }}
+                        >
+                          {idx + 1}
+                        </span>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                            {q.sender_name || "Konsumen"} · {q.original_name}
+                          </div>
+                          <div style={{ fontSize: 11, color: "var(--muted-foreground)" }}>
+                            {q.copies || 1} copy · {q.total_sheets ?? 1} lembar · {mediaLabel(q.media)} {q.size}
+                          </div>
+                        </div>
+                      </div>
+
+                      <span
+                        className={`status ${q.status}`}
+                        style={{ fontSize: 10, padding: "2px 8px", flexShrink: 0 }}
+                      >
+                        {q.status === "queued"
+                          ? "MENUNGGU"
+                          : q.status === "claimed"
+                          ? "DIPROSES"
+                          : "DICETAK"}
+                      </span>
+                    </div>
+                  ))}
+                  {activeQueueJobs.length > 6 && (
+                    <div className="muted" style={{ fontSize: 11, textAlign: "center" }}>
+                      +{activeQueueJobs.length - 6} antrean lainnya...
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="settings-panel">
