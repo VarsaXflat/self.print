@@ -23,36 +23,37 @@ echo      SELF PRINTV - SETUP OTOMATIS LAPTOP PRINTER
 echo ========================================================
 echo.
 echo Script ini akan menyiapkan seluruh kebutuhan Print Agent:
-echo  1. Cek & instal Node.js LTS (otomatis via winget)
-echo  2. Instal paket Print Agent (npm install)
-echo  3. Opsional: instal LibreOffice (untuk cetak Word/Excel/PPT)
-echo  4. Opsional: buat shortcut Desktop & Auto-Start Windows
+echo  1. Cek ^& instal Node.js LTS - otomatis via winget
+echo  2. Instal paket Print Agent - npm install
+echo  3. Opsional: instal LibreOffice untuk cetak Word/Excel/PPT
+echo  4. Opsional: buat shortcut Desktop ^& Auto-Start Windows
 echo  5. Langsung menjalankan Print Agent
 echo.
 
 where node >nul 2>nul
+if %errorlevel% equ 0 goto NODE_OK
+
+echo [1/4] Node.js belum terpasang. Menginstal Node.js LTS via winget...
+where winget >nul 2>nul
 if %errorlevel% neq 0 (
-    echo [1/4] Node.js belum terpasang. Menginstal Node.js LTS via winget...
-    where winget >nul 2>nul
-    if %errorlevel% neq 0 (
-        echo [ERROR] winget tidak tersedia di Windows ini.
-        echo Silakan instal Node.js LTS secara manual di: https://nodejs.org
-        echo Lalu jalankan ulang file 1-INSTALL-OTOMATIS.bat ini.
-        pause
-        exit /b 1
-    )
-    winget install -e --id OpenJS.NodeJS.LTS --accept-package-agreements --accept-source-agreements
-    set "PATH=%ProgramFiles%\\nodejs;%PATH%"
-    where node >nul 2>nul
-    if %errorlevel% neq 0 (
-        echo.
-        echo Node.js selesai diinstal! Tutup jendela ini lalu jalankan ulang 1-INSTALL-OTOMATIS.bat.
-        pause
-        exit /b 0
-    )
-) else (
-    for /f "delims=" %%v in ('node -v') do echo [1/4] Node.js sudah terpasang: %%v
+    echo [ERROR] winget tidak tersedia di Windows ini.
+    echo Silakan instal Node.js LTS secara manual di: https://nodejs.org
+    echo Lalu jalankan ulang file 1-INSTALL-OTOMATIS.bat ini.
+    pause
+    exit /b 1
 )
+winget install -e --id OpenJS.NodeJS.LTS --accept-package-agreements --accept-source-agreements
+set "PATH=%ProgramFiles%\\nodejs;%PATH%"
+where node >nul 2>nul
+if %errorlevel% neq 0 (
+    echo.
+    echo Node.js selesai diinstal! Tutup jendela ini lalu jalankan ulang 1-INSTALL-OTOMATIS.bat.
+    pause
+    exit /b 0
+)
+
+:NODE_OK
+for /f "delims=" %%v in ('node -v') do echo [1/4] Node.js sudah terpasang: %%v
 
 echo.
 echo [2/4] Menginstal dependensi Print Agent...
@@ -64,31 +65,38 @@ if %errorlevel% neq 0 (
 )
 
 echo.
-if exist "C:\\Program Files\\LibreOffice\\program\\soffice.com" (
-    echo [3/4] LibreOffice sudah terpasang (mendukung cetak Word/Excel/PPTX).
-) else (
-    set /p INSTALL_LO="[3/4] Pasang LibreOffice agar bisa cetak Word/Excel/PPTX otomatis? (Y/N): "
-    if /i "!INSTALL_LO!"=="Y" (
-        echo Menginstal LibreOffice via winget...
-        winget install -e --id TheDocumentFoundation.LibreOffice --accept-package-agreements --accept-source-agreements
-    ) else (
-        echo Melewati LibreOffice (PDF, JPG, PNG, TXT tetap berfungsi penuh).
-    )
-)
+if exist "C:\\Program Files\\LibreOffice\\program\\soffice.com" goto LO_OK
+set "INSTALL_LO=N"
+set /p INSTALL_LO="[3/4] Pasang LibreOffice agar bisa cetak Word/Excel/PPTX otomatis? [Y/N]: "
+if /i "%INSTALL_LO%"=="Y" goto DO_INSTALL_LO
+echo Melewati LibreOffice - PDF, JPG, PNG, TXT tetap berfungsi penuh.
+goto STEP4
 
+:DO_INSTALL_LO
+echo Menginstal LibreOffice via winget...
+winget install -e --id TheDocumentFoundation.LibreOffice --accept-package-agreements --accept-source-agreements
+goto STEP4
+
+:LO_OK
+echo [3/4] LibreOffice sudah terpasang - mendukung cetak Word/Excel/PPTX.
+
+:STEP4
 echo.
-set /p MAKE_AUTO="[4/4] Buat shortcut di Desktop & jalankan otomatis saat Windows nyala? (Y/N): "
-if /i "!MAKE_AUTO!"=="Y" (
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ws = New-Object -ComObject WScript.Shell; $d = [Environment]::GetFolderPath('Desktop'); $s = $ws.CreateShortcut((Join-Path $d 'SELF PRINTV Agent.lnk')); $s.TargetPath = (Join-Path '%~dp0' '2-JALANKAN-AGENT.bat'); $s.WorkingDirectory = '%~dp0'; $s.Save(); $st = [Environment]::GetFolderPath('Startup'); $s2 = $ws.CreateShortcut((Join-Path $st 'SELF PRINTV Agent.lnk')); $s2.TargetPath = (Join-Path '%~dp0' '2-JALANKAN-AGENT.bat'); $s2.WorkingDirectory = '%~dp0'; $s2.Save();"
-    echo Shortcut Desktop & Startup Windows berhasil dibuat!
-)
+set "MAKE_AUTO=N"
+set /p MAKE_AUTO="[4/4] Buat shortcut di Desktop dan jalankan otomatis saat Windows nyala? [Y/N]: "
+if /i not "%MAKE_AUTO%"=="Y" goto START_AGENT
 
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ws = New-Object -ComObject WScript.Shell; $d = [Environment]::GetFolderPath('Desktop'); $s = $ws.CreateShortcut((Join-Path $d 'SELF PRINTV Agent.lnk')); $s.TargetPath = (Join-Path '%~dp0' '2-JALANKAN-AGENT.bat'); $s.WorkingDirectory = '%~dp0'; $s.Save(); $st = [Environment]::GetFolderPath('Startup'); $s2 = $ws.CreateShortcut((Join-Path $st 'SELF PRINTV Agent.lnk')); $s2.TargetPath = (Join-Path '%~dp0' '2-JALANKAN-AGENT.bat'); $s2.WorkingDirectory = '%~dp0'; $s2.Save();"
+echo Shortcut Desktop dan Startup Windows berhasil dibuat!
+
+:START_AGENT
 echo.
 echo ========================================================
 echo   SETUP SELESAI! Menjalankan Print Agent sekarang...
 echo ========================================================
 echo.
 call "%~dp02-JALANKAN-AGENT.bat"
+pause
 `;
 
 const RUN_BAT = `@echo off
