@@ -32,6 +32,15 @@ export default function AdminPage() {
     bank: { enabled: false, bankName: "", accountNumber: "", accountHolder: "" },
     qris: { enabled: false, imageUrl: "", note: "Scan QRIS sebelum/saat pengambilan." },
   });
+  const [standProfileDraft, setStandProfileDraft] = useState<any>({
+    username: "",
+    defaultPaper: "A4",
+    defaultMedia: "hvs",
+    supportedMedia: ["hvs", "matte", "premium_glossy", "photo_glossy"],
+    supportedPapers: ["A4", "F4", "custom"],
+  });
+  const standProfileEditingRef = useRef(false);
+  const [savingStandProfile, setSavingStandProfile] = useState(false);
   const paymentEditingRef = useRef(false);
   const [savingPayment, setSavingPayment] = useState(false);
   const [uploadingQris, setUploadingQris] = useState(false);
@@ -247,6 +256,19 @@ export default function AdminPage() {
           if (meData.username) setStandUsername(meData.username);
           if (meData.payment && !paymentEditingRef.current) {
             setPaymentDraft(meData.payment);
+          }
+          if (!standProfileEditingRef.current) {
+            setStandProfileDraft({
+              username: meData.username || "",
+              defaultPaper: meData.defaultPaper || "A4",
+              defaultMedia: meData.defaultMedia || "hvs",
+              supportedMedia: Array.isArray(meData.supportedMedia)
+                ? meData.supportedMedia
+                : ["hvs", "matte", "premium_glossy", "photo_glossy"],
+              supportedPapers: Array.isArray(meData.supportedPapers)
+                ? meData.supportedPapers
+                : ["A4", "F4", "custom"],
+            });
           }
         }
         return;
@@ -887,6 +909,43 @@ export default function AdminPage() {
       setMessage("Gagal mengubah status Print Agent.");
     } finally {
       setTogglingStandSelf(false);
+    }
+  }
+
+  async function saveStandProfile() {
+    setSavingStandProfile(true);
+    setMessage("");
+    try {
+      const payload: any = {
+        defaultPaper: standProfileDraft.defaultPaper,
+        defaultMedia: standProfileDraft.defaultMedia,
+        supportedMedia: standProfileDraft.supportedMedia,
+        supportedPapers: standProfileDraft.supportedPapers,
+      };
+      if (standProfileDraft.username && standProfileDraft.username.trim()) {
+        payload.username = standProfileDraft.username.trim();
+      }
+      const r = await fetch("/api/stand/me", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...getAuthHeaders(),
+        },
+        body: JSON.stringify(payload),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMessage(d.error || "Gagal menyimpan profil stand.");
+        return;
+      }
+      standProfileEditingRef.current = false;
+      if (payload.username) setStandUsername(payload.username);
+      setMessage("Pengaturan Stand (Username, Media & Ukuran) berhasil disimpan!");
+      load();
+    } catch {
+      setMessage("Gagal menyimpan profil stand.");
+    } finally {
+      setSavingStandProfile(false);
     }
   }
 
@@ -1621,6 +1680,136 @@ export default function AdminPage() {
                 style={{ marginTop: 12 }}
               >
                 {savingPayment ? "Menyimpan..." : "Simpan Metode Pembayaran"}
+              </button>
+            </div>
+
+            <div className="settings-panel">
+              <h2>Pengaturan Stand (Username, Media &amp; Ukuran)</h2>
+
+              <div className="grid three">
+                <label>
+                  Username Login Stand
+                  <input
+                    type="text"
+                    placeholder="contoh: ghani_canon"
+                    value={standProfileDraft.username}
+                    onFocus={() => { standProfileEditingRef.current = true; }}
+                    onChange={(e) =>
+                      setStandProfileDraft((p: any) => ({
+                        ...p,
+                        username: e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, ""),
+                      }))
+                    }
+                  />
+                </label>
+
+                <label>
+                  Default Media Stand
+                  <select
+                    value={standProfileDraft.defaultMedia}
+                    onFocus={() => { standProfileEditingRef.current = true; }}
+                    onChange={(e) =>
+                      setStandProfileDraft((p: any) => ({ ...p, defaultMedia: e.target.value }))
+                    }
+                  >
+                    <option value="hvs">Plain Paper (HVS)</option>
+                    <option value="matte">Matte Paper</option>
+                    <option value="premium_glossy">Premium Glossy</option>
+                    <option value="photo_glossy">Photo Paper Glossy</option>
+                  </select>
+                </label>
+
+                <label>
+                  Default Ukuran Stand
+                  <select
+                    value={standProfileDraft.defaultPaper}
+                    onFocus={() => { standProfileEditingRef.current = true; }}
+                    onChange={(e) =>
+                      setStandProfileDraft((p: any) => ({ ...p, defaultPaper: e.target.value }))
+                    }
+                  >
+                    <option value="A4">A4</option>
+                    <option value="F4">F4</option>
+                  </select>
+                </label>
+              </div>
+
+              <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
+                <div>
+                  <small>MEDIA TERSEDIA DI STAND INI</small>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 6 }}>
+                    {[
+                      ["hvs", "Plain Paper (HVS)"],
+                      ["matte", "Matte Paper"],
+                      ["premium_glossy", "Premium Glossy"],
+                      ["photo_glossy", "Photo Paper Glossy"],
+                    ].map(([key, lbl]) => {
+                      const checked = (standProfileDraft.supportedMedia || []).includes(key);
+                      return (
+                        <label key={key} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+                          <input
+                            type="checkbox"
+                            style={{ width: "auto", margin: 0 }}
+                            checked={checked}
+                            onChange={(e) => {
+                              standProfileEditingRef.current = true;
+                              setStandProfileDraft((p: any) => {
+                                const cur: string[] = p.supportedMedia || [];
+                                const next = e.target.checked
+                                  ? Array.from(new Set([...cur, key]))
+                                  : cur.filter((x) => x !== key);
+                                return { ...p, supportedMedia: next.length ? next : cur };
+                              });
+                            }}
+                          />
+                          {lbl}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <small>UKURAN KERTAS TERSEDIA DI STAND INI</small>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 6 }}>
+                    {[
+                      ["A4", "A4"],
+                      ["F4", "F4"],
+                      ["custom", "Custom (Proses Manual)"],
+                    ].map(([key, lbl]) => {
+                      const checked = (standProfileDraft.supportedPapers || []).includes(key);
+                      return (
+                        <label key={key} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+                          <input
+                            type="checkbox"
+                            style={{ width: "auto", margin: 0 }}
+                            checked={checked}
+                            onChange={(e) => {
+                              standProfileEditingRef.current = true;
+                              setStandProfileDraft((p: any) => {
+                                const cur: string[] = p.supportedPapers || [];
+                                const next = e.target.checked
+                                  ? Array.from(new Set([...cur, key]))
+                                  : cur.filter((x) => x !== key);
+                                return { ...p, supportedPapers: next.length ? next : cur };
+                              });
+                            }}
+                          />
+                          {lbl}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={savingStandProfile}
+                onClick={saveStandProfile}
+                style={{ marginTop: 12 }}
+              >
+                {savingStandProfile ? "Menyimpan..." : "Simpan Pengaturan Stand"}
               </button>
             </div>
           </>

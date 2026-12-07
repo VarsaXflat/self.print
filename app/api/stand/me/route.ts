@@ -2,9 +2,12 @@ import { NextResponse } from "next/server";
 import { operatorOrAdminOk } from "@/app/api/admin/_util";
 import { getSupabase } from "@/lib/supabase-server";
 import {
+  ALL_MEDIA_KEYS,
+  ALL_PAPER_KEYS,
   getAgentRegistry,
   loadSettingsPrinter,
   normalizePaymentConfig,
+  normalizeUsername,
   saveAgentRegistry,
 } from "@/lib/agent-registry";
 
@@ -66,6 +69,15 @@ export async function GET(req: Request) {
     const standActive = entry ? entry.stand_active !== false : true;
     const payment = normalizePaymentConfig(entry?.payment);
 
+    const supportedMedia =
+      Array.isArray(entry?.supported_media) && entry.supported_media.length > 0
+        ? entry.supported_media
+        : [...ALL_MEDIA_KEYS];
+    const supportedPapers =
+      Array.isArray(entry?.supported_papers) && entry.supported_papers.length > 0
+        ? entry.supported_papers
+        : [...ALL_PAPER_KEYS];
+
     return NextResponse.json(
       {
         id: agent.id,
@@ -78,6 +90,10 @@ export async function GET(req: Request) {
         globalEnabled,
         standActive,
         effectiveActive: masterEnabled && globalEnabled && standActive,
+        defaultPaper: entry?.default_paper || "A4",
+        defaultMedia: entry?.default_media || "hvs",
+        supportedMedia,
+        supportedPapers,
         payment: {
           ...payment,
           qris: {
@@ -110,12 +126,68 @@ export async function POST(req: Request) {
     const body = await req.json().catch(() => ({}));
     const agentId = auth.agentId;
 
+    // Validasi perubahan username (berguna untuk stand lama yang belum punya username)
+    let nextUsername: string | undefined = undefined;
+    if (typeof body.username === "string") {
+      const normalized = normalizeUsername(body.username);
+      if (normalized.length < 3 || normalized.length > 30) {
+        return NextResponse.json(
+          { error: "Username minimal 3 karakter (huruf, angka, titik, _ atau -)." },
+          { status: 400 }
+        );
+      }
+      const curPrinter = await loadSettingsPrinter();
+      const curReg = getAgentRegistry(curPrinter);
+      for (const [otherId, entry] of Object.entries(curReg)) {
+        if (
+          otherId !== agentId &&
+          entry?.username &&
+          normalizeUsername(entry.username) === normalized
+        ) {
+          return NextResponse.json(
+            { error: `Username "${normalized}" sudah dipakai stand lain.` },
+            { status: 409 }
+          );
+        }
+      }
+      nextUsername = normalized;
+    }
+
     const nextReg = await saveAgentRegistry((reg) => {
       const prev = reg[agentId] || { enabled: true, stand_active: true };
       const nextEntry = { ...prev };
 
+      if (nextUsername !== undefined) {
+        nextEntry.username = nextUsername;
+      }
+
       if (typeof body.standActive === "boolean") {
         nextEntry.stand_active = body.standActive;
+      }
+
+      if (Array.isArray(body.supportedMedia)) {
+        const filtered = body.supportedMedia.filter((m: string) =>
+          (ALL_MEDIA_KEYS as readonly string[]).includes(m)
+        );
+        if (filtered.length > 0) nextEntry.supported_media = filtered;
+      }
+
+      if (Array.isArray(body.supportedPapers)) {
+        const filtered = body.supportedPapers.filter((p: string) =>
+          (ALL_PAPER_KEYS as readonly string[]).includes(p)
+        );
+        if (filtered.length > 0) nextEntry.supported_papers = filtered;
+      }
+
+      if (typeof body.defaultPaper === "string" && ["A4", "F4"].includes(body.defaultPaper)) {
+        nextEntry.default_paper = body.defaultPaper;
+      }
+
+      if (
+        typeof body.defaultMedia === "string" &&
+        (ALL_MEDIA_KEYS as readonly string[]).includes(body.defaultMedia)
+      ) {
+        nextEntry.default_media = body.defaultMedia;
       }
 
       if (body.payment && typeof body.payment === "object") {

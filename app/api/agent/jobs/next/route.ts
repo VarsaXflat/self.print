@@ -41,7 +41,11 @@ export async function GET(req: Request) {
 
     if (error) throw error;
 
-    const pendingAlerts = (jobs || [])
+    const ownJobs = (jobs || []).filter(
+      (x: any) => !x.agent_id || String(x.agent_id) === agentId
+    );
+
+    const pendingAlerts = ownJobs
       .filter(
         (x: any) =>
           (x.paper_alert_pending && !x.paper_verified) ||
@@ -58,7 +62,7 @@ export async function GET(req: Request) {
       }));
 
     const job =
-      jobs?.find(
+      ownJobs.find(
         (x: any) =>
           x.manual_processing === false &&
           (!x.paper_alert_pending || x.paper_verified)

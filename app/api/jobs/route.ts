@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 import { detectPageCount } from "./page-counter";
 import {
+  ALL_MEDIA_KEYS,
+  ALL_PAPER_KEYS,
   DEFAULT_PAYMENT_CONFIG,
   getAgentRegistry,
   normalizePaymentConfig,
@@ -257,46 +259,75 @@ export async function GET(req: Request) {
     const reg = getAgentRegistry(s.printer || {});
     const { data: activeAgents } = await supabase
       .from("agents")
-      .select("id, name, last_seen")
-      .order("last_seen", { ascending: false });
+      .select("id, name, printer_name, last_seen")
+      .order("created_at", { ascending: true });
 
-    let activePayment = {
-      standId: "",
-      standName: "",
-      cod: DEFAULT_PAYMENT_CONFIG.cod,
-      bank: DEFAULT_PAYMENT_CONFIG.bank,
-      qris: { ...DEFAULT_PAYMENT_CONFIG.qris, imageUrl: "" },
-    };
+    const ONLINE_WINDOW_MS = 35 * 1000;
+    const globalEnabled = s.printer?.agentEnabled !== false;
 
-    const orderedAgentIds = (activeAgents || []).map((a: any) => String(a.id));
-    for (const id of Object.keys(reg)) {
-      if (!orderedAgentIds.includes(id)) orderedAgentIds.push(id);
-    }
+    const stands = (activeAgents || [])
+      .filter((a: any) => {
+        const e = reg[a.id];
+        return !e || e.enabled !== false;
+      })
+      .map((a: any) => {
+        const e = reg[a.id];
+        const p = normalizePaymentConfig(e?.payment);
+        const lastSeenMs = a.last_seen ? new Date(a.last_seen).getTime() : 0;
+        const online = Boolean(lastSeenMs) && now - lastSeenMs <= ONLINE_WINDOW_MS;
+        const standActive = e ? e.stand_active !== false : true;
+        const supportedMedia =
+          Array.isArray(e?.supported_media) && e.supported_media.length > 0
+            ? e.supported_media
+            : [...ALL_MEDIA_KEYS];
+        const supportedPapers =
+          Array.isArray(e?.supported_papers) && e.supported_papers.length > 0
+            ? e.supported_papers
+            : [...ALL_PAPER_KEYS];
 
-    const pickedId =
-      orderedAgentIds.find((id) => {
-        const e = reg[id];
-        return e && e.enabled !== false && e.stand_active !== false && e.payment;
-      }) ||
-      orderedAgentIds.find((id) => Boolean(reg[id]?.payment)) ||
-      "";
+        return {
+          id: String(a.id),
+          name: String(a.name || a.id),
+          printer_name: String(a.printer_name || ""),
+          online,
+          accepting: online && globalEnabled && standActive,
+          standActive,
+          defaultPaper: String(e?.default_paper || s.defaultPaper || "A4"),
+          defaultMedia: String(e?.default_media || s.defaultMedia || "hvs"),
+          supportedMedia,
+          supportedPapers,
+          payment: {
+            cod: p.cod,
+            bank: p.bank,
+            qris: {
+              ...p.qris,
+              imageUrl: p.qris.storagePath
+                ? `/api/qris/${encodeURIComponent(String(a.id))}`
+                : "",
+            },
+          },
+        };
+      });
 
-    if (pickedId) {
-      const p = normalizePaymentConfig(reg[pickedId]?.payment);
-      const aRow = (activeAgents || []).find((a: any) => a.id === pickedId);
-      activePayment = {
-        standId: pickedId,
-        standName: aRow?.name || pickedId,
-        cod: p.cod,
-        bank: p.bank,
-        qris: {
-          ...p.qris,
-          imageUrl: p.qris.storagePath
-            ? `/api/qris/${encodeURIComponent(pickedId)}`
-            : "",
-        },
-      };
-    }
+    const preferredStand =
+      stands.find((st) => st.accepting) ||
+      stands.find((st) => st.standActive) ||
+      stands[0] ||
+      null;
+
+    const activePayment = preferredStand
+      ? {
+          standId: preferredStand.id,
+          standName: preferredStand.name,
+          ...preferredStand.payment,
+        }
+      : {
+          standId: "",
+          standName: "",
+          cod: DEFAULT_PAYMENT_CONFIG.cod,
+          bank: DEFAULT_PAYMENT_CONFIG.bank,
+          qris: { ...DEFAULT_PAYMENT_CONFIG.qris, imageUrl: "" },
+        };
 
     return NextResponse.json(
       {
@@ -319,6 +350,7 @@ export async function GET(req: Request) {
           ),
         },
         announcement: s.announcement,
+        stands,
         payment: activePayment,
         printer: {
           name:
@@ -385,6 +417,7 @@ export async function POST(req: Request) {
     let nativeSettings = true;
     let note = "";
     let paymentMethod = "";
+    let targetAgentId = "";
 
     let id = "";
     let ext = "";
@@ -411,6 +444,7 @@ export async function POST(req: Request) {
       nativeSettings = body.native_settings === undefined ? true : Boolean(body.native_settings === true || String(body.native_settings) === "true");
       note = String(body.note || "").trim();
       paymentMethod = String(body.payment_method || "").trim().toLowerCase();
+      targetAgentId = String(body.target_agent_id || "").trim().toUpperCase();
 
       id = String(body.job_id || "").trim();
       storagePath = String(body.storage_path || "").trim();
@@ -471,6 +505,7 @@ export async function POST(req: Request) {
       nativeSettings = String(form.get("native_settings") || "true") === "true";
       note = String(form.get("note") || "").trim();
       paymentMethod = String(form.get("payment_method") || "").trim().toLowerCase();
+      targetAgentId = String(form.get("target_agent_id") || "").trim().toUpperCase();
 
       if (!senderName) {
         return NextResponse.json({ error: "Nama pengirim wajib diisi." }, { status: 400 });
@@ -648,6 +683,7 @@ export async function POST(req: Request) {
         historyExpiresAt,
 
       admin_hidden: false,
+      agent_id: targetAgentId || null,
 
       created_at: now,
       updated_at: now,

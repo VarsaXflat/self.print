@@ -88,6 +88,8 @@ export function PrintStudio() {
     React.useState("all");
   const [note, setNote] =
     React.useState("");
+  const [selectedStandId, setSelectedStandId] =
+    React.useState("");
   const [paymentMethod, setPaymentMethod] =
     React.useState<"cod" | "bank" | "qris">("cod");
   const [copiedRek, setCopiedRek] = React.useState(false);
@@ -194,21 +196,33 @@ export function PrintStudio() {
 
         if (!defaultsAppliedRef.current) {
           defaultsAppliedRef.current = true;
-          if (d.defaultPaper && ["A4", "F4"].includes(String(d.defaultPaper))) {
-            setSize(String(d.defaultPaper));
+          const standsList = Array.isArray(d.stands) ? d.stands : [];
+          const picked =
+            standsList.find((st: any) => st.accepting) ||
+            standsList.find((st: any) => st.standActive) ||
+            standsList[0] ||
+            null;
+          if (picked?.id) {
+            setSelectedStandId(String(picked.id));
+          }
+          const initPaper = picked?.defaultPaper || d.defaultPaper;
+          const initMedia = picked?.defaultMedia || d.defaultMedia;
+          if (initPaper && ["A4", "F4"].includes(String(initPaper))) {
+            setSize(String(initPaper));
           }
           if (
-            d.defaultMedia &&
+            initMedia &&
             ["hvs", "matte", "premium_glossy", "photo_glossy"].includes(
-              String(d.defaultMedia)
+              String(initMedia)
             )
           ) {
-            setMedia(String(d.defaultMedia));
+            setMedia(String(initMedia));
           }
-          if (d.payment) {
-            if (d.payment.cod?.enabled) setPaymentMethod("cod");
-            else if (d.payment.qris?.enabled) setPaymentMethod("qris");
-            else if (d.payment.bank?.enabled) setPaymentMethod("bank");
+          const initPay = picked?.payment || d.payment;
+          if (initPay) {
+            if (initPay.cod?.enabled) setPaymentMethod("cod");
+            else if (initPay.qris?.enabled) setPaymentMethod("qris");
+            else if (initPay.bank?.enabled) setPaymentMethod("bank");
           }
         }
 
@@ -502,6 +516,52 @@ const sync = async () => {
       ? settings.prices?.matte ?? settings.prices?.other ?? 1000
       : settings.prices?.other ?? 1000;
 
+  const standsList: any[] = Array.isArray(settings.stands) ? settings.stands : [];
+  const selectedStand =
+    standsList.find((st) => String(st.id) === String(selectedStandId)) ||
+    standsList[0] ||
+    null;
+  const activePayment = selectedStand?.payment || settings.payment || null;
+  const allowedMedia: string[] =
+    Array.isArray(selectedStand?.supportedMedia) && selectedStand.supportedMedia.length > 0
+      ? selectedStand.supportedMedia
+      : ["hvs", "matte", "premium_glossy", "photo_glossy"];
+  const allowedPapers: string[] =
+    Array.isArray(selectedStand?.supportedPapers) && selectedStand.supportedPapers.length > 0
+      ? selectedStand.supportedPapers
+      : ["A4", "F4", "custom"];
+
+  function handleSelectStand(newId: string) {
+    setSelectedStandId(newId);
+    const st = standsList.find((x) => String(x.id) === newId);
+    if (!st) return;
+    const stMedia = Array.isArray(st.supportedMedia) && st.supportedMedia.length > 0
+      ? st.supportedMedia
+      : ["hvs", "matte", "premium_glossy", "photo_glossy"];
+    const stPapers = Array.isArray(st.supportedPapers) && st.supportedPapers.length > 0
+      ? st.supportedPapers
+      : ["A4", "F4", "custom"];
+    if (!stMedia.includes(media)) {
+      setMedia(stMedia.includes(st.defaultMedia) ? st.defaultMedia : stMedia[0]);
+    }
+    if (!stPapers.includes(size)) {
+      setSize(stPapers.includes(st.defaultPaper) ? st.defaultPaper : stPapers[0]);
+    }
+    const p = st.payment;
+    if (p) {
+      if (paymentMethod === "cod" && !p.cod?.enabled) {
+        if (p.qris?.enabled) setPaymentMethod("qris");
+        else if (p.bank?.enabled) setPaymentMethod("bank");
+      } else if (paymentMethod === "bank" && !p.bank?.enabled) {
+        if (p.cod?.enabled) setPaymentMethod("cod");
+        else if (p.qris?.enabled) setPaymentMethod("qris");
+      } else if (paymentMethod === "qris" && !p.qris?.enabled) {
+        if (p.cod?.enabled) setPaymentMethod("cod");
+        else if (p.bank?.enabled) setPaymentMethod("bank");
+      }
+    }
+  }
+
   const total =
     (unit +
       (laminating
@@ -608,6 +668,7 @@ const sync = async () => {
             pages,
             note,
             payment_method: paymentMethod,
+            target_agent_id: selectedStand?.id || "",
             native_settings: true,
           }),
         });
@@ -973,6 +1034,43 @@ const sync = async () => {
                   </h3>
                 </div>
 
+                {standsList.length > 0 && (
+                  <div className="mb-4 rounded-xl border border-border bg-background/70 p-3.5">
+                    <label className="block text-sm font-medium">
+                      Stand Tujuan Cetak
+                      <select
+                        value={selectedStand?.id || ""}
+                        onChange={(e) => handleSelectStand(e.target.value)}
+                        className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm"
+                      >
+                        {standsList.map((st) => (
+                          <option key={st.id} value={st.id}>
+                            {st.name}
+                            {st.printer_name ? ` (${st.printer_name})` : ""} —{" "}
+                            {st.accepting ? "ONLINE · Siap Cetak" : st.online ? "ONLINE · Dijeda" : "OFFLINE"}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {selectedStand && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${
+                            selectedStand.accepting
+                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                              : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                          }`}
+                        >
+                          {selectedStand.accepting ? "Siap Cetak" : selectedStand.online ? "Stand Dijeda" : "Stand Offline"}
+                        </span>
+                        <span>
+                          Media, ukuran, dan metode pembayaran di bawah otomatis mengikuti stand ini.
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <label className="text-sm font-medium">
                     Nama Pengirim
@@ -1021,21 +1119,29 @@ const sync = async () => {
                       }
                       className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm"
                     >
-                      <option value="hvs">
-                        Plain Paper (HVS)
-                      </option>
+                      {allowedMedia.includes("hvs") && (
+                        <option value="hvs">
+                          Plain Paper (HVS)
+                        </option>
+                      )}
 
-                      <option value="matte">
-                        Matte Paper
-                      </option>
+                      {allowedMedia.includes("matte") && (
+                        <option value="matte">
+                          Matte Paper
+                        </option>
+                      )}
 
-                      <option value="premium_glossy">
-                        Premium Glossy
-                      </option>
+                      {allowedMedia.includes("premium_glossy") && (
+                        <option value="premium_glossy">
+                          Premium Glossy
+                        </option>
+                      )}
 
-                      <option value="photo_glossy">
-                        Photo Paper Glossy
-                      </option>
+                      {allowedMedia.includes("photo_glossy") && (
+                        <option value="photo_glossy">
+                          Photo Paper Glossy
+                        </option>
+                      )}
                     </select>
                   </label>
 
@@ -1051,17 +1157,23 @@ const sync = async () => {
                       }
                       className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm"
                     >
-                      <option>
-                        A4
-                      </option>
+                      {allowedPapers.includes("A4") && (
+                        <option value="A4">
+                          A4
+                        </option>
+                      )}
 
-                      <option>
-                        F4
-                      </option>
+                      {allowedPapers.includes("F4") && (
+                        <option value="F4">
+                          F4
+                        </option>
+                      )}
 
-                      <option value="custom">
-                        Custom
-                      </option>
+                      {allowedPapers.includes("custom") && (
+                        <option value="custom">
+                          Custom
+                        </option>
+                      )}
                     </select>
                   </label>
 
@@ -1197,16 +1309,16 @@ const sync = async () => {
                   />
                 </label>
 
-                {(settings.payment?.cod?.enabled ||
-                  settings.payment?.bank?.enabled ||
-                  settings.payment?.qris?.enabled) && (
+                {(activePayment?.cod?.enabled ||
+                  activePayment?.bank?.enabled ||
+                  activePayment?.qris?.enabled) && (
                   <div className="mt-5 rounded-xl border border-border bg-background/70 p-4">
                     <div className="text-sm font-semibold mb-3">
-                      Metode Pembayaran
+                      Metode Pembayaran{selectedStand?.name ? ` · ${selectedStand.name}` : ""}
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {settings.payment?.cod?.enabled && (
+                      {activePayment?.cod?.enabled && (
                         <button
                           type="button"
                           onClick={() => setPaymentMethod("cod")}
@@ -1219,7 +1331,7 @@ const sync = async () => {
                           COD / Tunai
                         </button>
                       )}
-                      {settings.payment?.bank?.enabled && (
+                      {activePayment?.bank?.enabled && (
                         <button
                           type="button"
                           onClick={() => setPaymentMethod("bank")}
@@ -1232,7 +1344,7 @@ const sync = async () => {
                           Transfer Bank
                         </button>
                       )}
-                      {settings.payment?.qris?.enabled && (
+                      {activePayment?.qris?.enabled && (
                         <button
                           type="button"
                           onClick={() => setPaymentMethod("qris")}
@@ -1247,27 +1359,27 @@ const sync = async () => {
                       )}
                     </div>
 
-                    {paymentMethod === "cod" && settings.payment?.cod?.enabled && (
+                    {paymentMethod === "cod" && activePayment?.cod?.enabled && (
                       <p className="mt-3 text-xs text-muted-foreground">
-                        {settings.payment.cod.note || "Bayar tunai saat mengambil hasil cetak."}
+                        {activePayment.cod.note || "Bayar tunai saat mengambil hasil cetak."}
                       </p>
                     )}
 
-                    {paymentMethod === "bank" && settings.payment?.bank?.enabled && (
+                    {paymentMethod === "bank" && activePayment?.bank?.enabled && (
                       <div className="mt-3 rounded-lg border border-border bg-card p-3 text-xs space-y-1">
                         <div>
-                          Bank: <b>{settings.payment.bank.bankName || "-"}</b>
+                          Bank: <b>{activePayment.bank.bankName || "-"}</b>
                         </div>
                         <div className="flex items-center justify-between gap-2">
                           <span>
                             No. Rekening:{" "}
-                            <b className="font-mono">{settings.payment.bank.accountNumber || "-"}</b>
+                            <b className="font-mono">{activePayment.bank.accountNumber || "-"}</b>
                           </span>
-                          {settings.payment.bank.accountNumber && (
+                          {activePayment.bank.accountNumber && (
                             <button
                               type="button"
                               onClick={() => {
-                                navigator.clipboard?.writeText(settings.payment.bank.accountNumber);
+                                navigator.clipboard?.writeText(activePayment.bank.accountNumber);
                                 setCopiedRek(true);
                                 setTimeout(() => setCopiedRek(false), 1800);
                               }}
@@ -1278,16 +1390,16 @@ const sync = async () => {
                           )}
                         </div>
                         <div>
-                          Atas Nama: <b>{settings.payment.bank.accountHolder || "-"}</b>
+                          Atas Nama: <b>{activePayment.bank.accountHolder || "-"}</b>
                         </div>
                       </div>
                     )}
 
-                    {paymentMethod === "qris" && settings.payment?.qris?.enabled && (
+                    {paymentMethod === "qris" && activePayment?.qris?.enabled && (
                       <div className="mt-3 text-center space-y-2">
-                        {settings.payment.qris.imageUrl ? (
+                        {activePayment.qris.imageUrl ? (
                           <img
-                            src={settings.payment.qris.imageUrl}
+                            src={activePayment.qris.imageUrl}
                             alt="QRIS Pembayaran"
                             className="mx-auto max-h-64 rounded-xl border border-border bg-white p-2 object-contain"
                           />
@@ -1296,9 +1408,9 @@ const sync = async () => {
                             Gambar QRIS belum diunggah oleh stand.
                           </p>
                         )}
-                        {settings.payment.qris.note && (
+                        {activePayment.qris.note && (
                           <p className="text-xs text-muted-foreground">
-                            {settings.payment.qris.note}
+                            {activePayment.qris.note}
                           </p>
                         )}
                       </div>

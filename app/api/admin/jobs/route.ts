@@ -6,7 +6,8 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export async function GET(req: Request) {
-  if (!(await operatorOrAdminOk(req)).ok) {
+  const auth = await operatorOrAdminOk(req);
+  if (!auth.ok) {
     return NextResponse.json(
       { error: "Unauthorized" },
       { status: 401 }
@@ -28,8 +29,15 @@ export async function GET(req: Request) {
       throw error;
     }
 
+    const filteredData =
+      auth.role === "stand" && auth.agentId
+        ? (data || []).filter(
+            (j: any) => !j.agent_id || String(j.agent_id) === auth.agentId
+          )
+        : data || [];
+
     const jobs = await Promise.all(
-      (data || []).map(async (job: any) => {
+      filteredData.map(async (job: any) => {
         let query = supabase
           .from("chat_messages")
           .select("id", {

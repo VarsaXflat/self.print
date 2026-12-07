@@ -25,6 +25,15 @@ export const DEFAULT_PAYMENT_CONFIG: StandPaymentConfig = {
   qris: { enabled: false, storagePath: null, note: "Scan QRIS sebelum/saat pengambilan." },
 };
 
+export const ALL_MEDIA_KEYS = [
+  "hvs",
+  "matte",
+  "premium_glossy",
+  "photo_glossy",
+] as const;
+
+export const ALL_PAPER_KEYS = ["A4", "F4", "custom"] as const;
+
 export type AgentRegistryEntry = {
   enabled: boolean; // kontrol Server Utama (Master)
   stand_active?: boolean; // saklar ON/OFF oleh Stand sendiri (default true)
@@ -34,6 +43,10 @@ export type AgentRegistryEntry = {
   pin_salt?: string | null;
   activated_at?: string | null;
   payment?: StandPaymentConfig;
+  default_paper?: string | null;
+  default_media?: string | null;
+  supported_media?: string[] | null;
+  supported_papers?: string[] | null;
 };
 
 export type AgentRegistryMap = Record<string, AgentRegistryEntry>;
