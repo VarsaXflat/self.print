@@ -89,6 +89,12 @@ export async function POST(
       );
     }
 
+    const body = await req.json().catch(() => ({}));
+    const customDetail =
+      params.action === "failed" && typeof body?.detail === "string" && body.detail.trim()
+        ? `Gagal dicetak: ${body.detail.trim().slice(0, 220)}`
+        : labels[params.action];
+
     const now = new Date();
     const updatedAt =
       now.toISOString();
@@ -99,8 +105,7 @@ export async function POST(
           ? "completed"
           : params.action,
 
-      status_detail:
-        labels[params.action],
+      status_detail: customDetail,
 
       updated_at:
         updatedAt,

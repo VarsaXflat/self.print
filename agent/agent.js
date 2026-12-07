@@ -363,42 +363,93 @@ async function textToPdf(textFile, pdfFile, size, orientation = "portrait") {
   });
 }
 
-async function officeToPdf(officeFile, jobId) {
-  const soffice = findLibreOffice();
-  if (!soffice) {
-    throw new Error(
-      "Dokumen Office (.doc/.docx/.xls/.xlsx/.ppt/.pptx) membutuhkan LibreOffice terpasang di komputer Print Agent."
-    );
-  }
-  const outDir = path.join(os.tmpdir(), `self-printv-agent-${jobId}`);
-  const profileDir = path.join(outDir, "profile");
-  fs.mkdirSync(profileDir, { recursive: true });
-  const profileUrl = "file:///" + profileDir.replace(/\\/g, "/");
+async function msOfficeToPdf(officeFile, pdfOutPath) {
+  const ext = path.extname(officeFile).toLowerCase();
+  const safeIn = officeFile.replace(/'/g, "''");
+  const safeOut = pdfOutPath.replace(/'/g, "''");
 
-  try {
-    await execFileAsync(
-      soffice,
-      [
-        "-env:UserInstallation=" + profileUrl,
-        "--headless",
-        "--convert-to",
-        "pdf",
-        "--outdir",
-        outDir,
-        officeFile,
-      ],
-      { windowsHide: true, timeout: 120000, maxBuffer: 4 * 1024 * 1024 }
-    );
-    const pdfName = path.basename(officeFile, path.extname(officeFile)) + ".pdf";
-    const generated = path.join(outDir, pdfName);
-    if (!fs.existsSync(generated)) {
-      throw new Error("Konversi Office ke PDF gagal menghasilkan file.");
+  let ps = "";
+  if (ext === ".doc" || ext === ".docx") {
+    ps =
+      `$word = New-Object -ComObject Word.Application; ` +
+      `$word.Visible = $false; $word.DisplayAlerts = 0; ` +
+      `try { $doc = $word.Documents.Open('${safeIn}', $false, $true); ` +
+      `$doc.ExportAsFixedFormat('${safeOut}', 17); $doc.Close($false) } ` +
+      `finally { $word.Quit() }`;
+  } else if (ext === ".xls" || ext === ".xlsx") {
+    ps =
+      `$excel = New-Object -ComObject Excel.Application; ` +
+      `$excel.Visible = $false; $excel.DisplayAlerts = $false; ` +
+      `try { $wb = $excel.Workbooks.Open('${safeIn}', $null, $true); ` +
+      `$wb.ExportAsFixedFormat(0, '${safeOut}'); $wb.Close($false) } ` +
+      `finally { $excel.Quit() }`;
+  } else if (ext === ".ppt" || ext === ".pptx") {
+    ps =
+      `$ppt = New-Object -ComObject PowerPoint.Application; ` +
+      `try { $pres = $ppt.Presentations.Open('${safeIn}', $true, $false, $false); ` +
+      `$pres.SaveAs('${safeOut}', 32); $pres.Close() } ` +
+      `finally { $ppt.Quit() }`;
+  } else {
+    throw new Error(`Format ${ext} tidak didukung konversi Office.`);
+  }
+
+  await execFileAsync(
+    POWERSHELL,
+    ["-NoProfile", "-NonInteractive", "-Command", ps],
+    { windowsHide: true, timeout: 120000, maxBuffer: 4 * 1024 * 1024 }
+  );
+
+  if (!fs.existsSync(pdfOutPath)) {
+    throw new Error("Konversi Microsoft Office ke PDF gagal menghasilkan file.");
+  }
+}
+
+async function officeToPdf(officeFile, jobId) {
+  const target = path.join(jobsDir, `${jobId}-converted.pdf`);
+  const soffice = findLibreOffice();
+
+  if (soffice) {
+    const outDir = path.join(os.tmpdir(), `self-printv-agent-${jobId}`);
+    const profileDir = path.join(outDir, "profile");
+    fs.mkdirSync(profileDir, { recursive: true });
+    const profileUrl = "file:///" + profileDir.replace(/\\/g, "/");
+
+    try {
+      await execFileAsync(
+        soffice,
+        [
+          "-env:UserInstallation=" + profileUrl,
+          "--headless",
+          "--convert-to",
+          "pdf",
+          "--outdir",
+          outDir,
+          officeFile,
+        ],
+        { windowsHide: true, timeout: 120000, maxBuffer: 4 * 1024 * 1024 }
+      );
+      const pdfName = path.basename(officeFile, path.extname(officeFile)) + ".pdf";
+      const generated = path.join(outDir, pdfName);
+      if (!fs.existsSync(generated)) {
+        throw new Error("Konversi LibreOffice ke PDF gagal menghasilkan file.");
+      }
+      fs.copyFileSync(generated, target);
+      return target;
+    } finally {
+      fs.rmSync(outDir, { recursive: true, force: true });
     }
-    const target = path.join(jobsDir, `${jobId}-converted.pdf`);
-    fs.copyFileSync(generated, target);
+  }
+
+  // Fallback otomatis ke Microsoft Office (Word/Excel/PowerPoint) yang sudah terpasang di Windows
+  try {
+    console.log("LibreOffice tidak terpasang, mencoba konversi via Microsoft Office...");
+    await msOfficeToPdf(officeFile, target);
     return target;
-  } finally {
-    fs.rmSync(outDir, { recursive: true, force: true });
+  } catch (err) {
+    throw new Error(
+      "Gagal konversi Office (.docx/.xlsx/.pptx): pasang LibreOffice atau pastikan Microsoft Office aktif. Detail: " +
+        (err?.message || err)
+    );
   }
 }
 
@@ -585,7 +636,10 @@ async function processJob() {
       try {
         await api(SERVER + "/api/agent/jobs/" + encodeURIComponent(active.id) + "/failed", {
           method: "POST",
-          body: "{}",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            detail: String(error?.message || error || "Gagal dicetak").slice(0, 240),
+          }),
         });
       } catch (reportErr) {
         console.error("GAGAL LAPOR STATUS FAILED:", reportErr?.message || reportErr);
