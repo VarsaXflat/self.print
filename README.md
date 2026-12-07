@@ -3,11 +3,7 @@
 Prototype end-to-end: HP -> Web -> Queue -> Windows Print Agent -> Epson L120.
 
 ## Prasyarat
-- Windows 10/11
-- Node.js LTS
-- Epson L120 sudah terpasang di Windows dan bisa test print
-- HP dan PC pada Wi-Fi/LAN yang sama
-
+- Windows 10/11 atau Linux
 ## 1. Jalankan Web
 Ekstrak folder. Double-click `start-server.bat`.
 Server berjalan di port 3000.
