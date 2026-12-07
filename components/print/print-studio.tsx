@@ -587,6 +587,23 @@ const sync = async () => {
     }
   }
 
+  function standConsumerStatus(st: any): { label: string; tone: "green" | "amber" | "red" } {
+    const isOpen = st?.standOpen !== false;
+    const isPrinterOn = st?.standActive !== false;
+
+    if (isOpen && isPrinterOn) {
+      if (st?.accepting) {
+        return { label: "Siap Cetak", tone: "green" };
+      }
+      return { label: "Stand Offline", tone: "amber" };
+    }
+    if (!isOpen && !isPrinterOn) {
+      return { label: "Tutup", tone: "red" };
+    }
+    // (Buka + Printer OFF) atau (Tutup + Printer ON)
+    return { label: "Dijeda Sementara", tone: "amber" };
+  }
+
   const total =
     (unit +
       (laminating
@@ -1076,39 +1093,32 @@ const sync = async () => {
                           <option key={st.id} value={st.id}>
                             {st.name}
                             {st.printer_name ? ` (${st.printer_name})` : ""} —{" "}
-                            {st.standOpen === false
-                              ? "TUTUP"
-                              : st.accepting
-                              ? "ONLINE · Siap Cetak"
-                              : st.online
-                              ? "ONLINE · Printer OFF"
-                              : "OFFLINE"}
+                            {standConsumerStatus(st).label}
                           </option>
                         ))}
                       </select>
                     </label>
-                    {selectedStand && (
-                      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${
-                            selectedStand.accepting
-                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                              : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                          }`}
-                        >
-                          {selectedStand.standOpen === false
-                            ? "Stand Tutup"
-                            : selectedStand.accepting
-                            ? "Siap Cetak"
-                            : selectedStand.online
-                            ? "Printer = OFF"
-                            : "Stand Offline"}
-                        </span>
-                        <span>
-                          Media, ukuran, dan metode pembayaran di bawah otomatis mengikuti stand ini.
-                        </span>
-                      </div>
-                    )}
+                    {selectedStand && (() => {
+                      const stStatus = standConsumerStatus(selectedStand);
+                      const pillClass =
+                        stStatus.tone === "green"
+                          ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                          : stStatus.tone === "red"
+                          ? "bg-destructive/15 text-destructive"
+                          : "bg-amber-500/15 text-amber-600 dark:text-amber-400";
+                      return (
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${pillClass}`}
+                          >
+                            {stStatus.label}
+                          </span>
+                          <span>
+                            Media, ukuran, dan metode pembayaran di bawah otomatis mengikuti stand ini.
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
 
