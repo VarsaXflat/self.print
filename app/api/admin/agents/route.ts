@@ -14,7 +14,6 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 const ONLINE_WINDOW_MS = 35 * 1000;
-const PAIRING_TTL_MS = 15 * 60 * 1000;
 
 export async function GET(req: Request) {
   if (!(await adminOk(req))) {
@@ -67,11 +66,7 @@ export async function GET(req: Request) {
       const lastSeenMs = a.last_seen ? new Date(a.last_seen).getTime() : 0;
       const isOnline = Boolean(lastSeenMs) && now - lastSeenMs <= ONLINE_WINDOW_MS;
 
-      const pairExpMs = entry?.pairing_expires_at
-        ? new Date(entry.pairing_expires_at).getTime()
-        : 0;
-      const hasValidPairing =
-        Boolean(entry?.pairing_code) && pairExpMs > now;
+      const hasValidPairing = Boolean(entry?.pairing_code);
 
       return {
         id: a.id,
@@ -83,7 +78,7 @@ export async function GET(req: Request) {
         created_at: a.created_at || null,
         enabled: entry ? entry.enabled !== false : true,
         pairing_code: hasValidPairing ? entry.pairing_code : null,
-        pairing_expires_at: hasValidPairing ? entry.pairing_expires_at : null,
+        pairing_expires_at: null,
         stats: jobMap[a.id] || {
           total: 0,
           completed: 0,
@@ -126,9 +121,7 @@ export async function POST(req: Request) {
     const id = generateAgentId();
     const apiKey = generateAgentApiKey();
     const pairingCode = generatePairingCode();
-    const now = new Date();
-    const nowIso = now.toISOString();
-    const expiresIso = new Date(now.getTime() + PAIRING_TTL_MS).toISOString();
+    const nowIso = new Date().toISOString();
 
     const supabase = getSupabase();
 
@@ -155,7 +148,7 @@ export async function POST(req: Request) {
       [id]: {
         enabled: true,
         pairing_code: pairingCode,
-        pairing_expires_at: expiresIso,
+        pairing_expires_at: null,
       },
     }));
 
@@ -164,7 +157,7 @@ export async function POST(req: Request) {
         ...data,
         enabled: true,
         pairing_code: pairingCode,
-        pairing_expires_at: expiresIso,
+        pairing_expires_at: null,
         stats: { total: 0, completed: 0, active: 0, failed: 0, lastJob: null },
       },
     });

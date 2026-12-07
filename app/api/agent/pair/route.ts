@@ -25,7 +25,6 @@ export async function POST(req: Request) {
 
     const printerObj = await loadSettingsPrinter();
     const reg = getAgentRegistry(printerObj);
-    const now = Date.now();
 
     let matchedAgentId: string | null = null;
     for (const [agentId, entry] of Object.entries(reg)) {
@@ -33,13 +32,8 @@ export async function POST(req: Request) {
         entry?.pairing_code &&
         entry.pairing_code.toUpperCase() === rawCode
       ) {
-        const exp = entry.pairing_expires_at
-          ? new Date(entry.pairing_expires_at).getTime()
-          : 0;
-        if (exp > now) {
-          matchedAgentId = agentId;
-          break;
-        }
+        matchedAgentId = agentId;
+        break;
       }
     }
 
@@ -47,7 +41,7 @@ export async function POST(req: Request) {
       return NextResponse.json(
         {
           error:
-            "Kode pairing tidak valid, sudah pernah dipakai, atau sudah kedaluwarsa. Minta kode baru dari Server Utama.",
+            "Kode pairing tidak valid atau sudah pernah digunakan (1x pakai). Minta kode baru dari Server Utama.",
         },
         { status: 401 }
       );

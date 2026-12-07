@@ -10,8 +10,6 @@ import {
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const PAIRING_TTL_MS = 15 * 60 * 1000;
-
 export async function PATCH(
   req: Request,
   { params }: { params: { id: string } }
@@ -39,10 +37,8 @@ export async function PATCH(
       );
     }
 
-    const now = new Date();
-    const nowIso = now.toISOString();
+    const nowIso = new Date().toISOString();
     let newPairingCode: string | null = null;
-    let newPairingExpires: string | null = null;
 
     const agentPatch: Record<string, any> = { updated_at: nowIso };
     if (typeof body.name === "string" && body.name.trim()) {
@@ -51,7 +47,6 @@ export async function PATCH(
     if (body.regeneratePairing === true) {
       agentPatch.api_key = generateAgentApiKey();
       newPairingCode = generatePairingCode();
-      newPairingExpires = new Date(now.getTime() + PAIRING_TTL_MS).toISOString();
     }
 
     if (Object.keys(agentPatch).length > 1) {
@@ -73,7 +68,7 @@ export async function PATCH(
           ...(newPairingCode
             ? {
                 pairing_code: newPairingCode,
-                pairing_expires_at: newPairingExpires,
+                pairing_expires_at: null,
               }
             : {}),
         },
@@ -85,7 +80,7 @@ export async function PATCH(
       id,
       enabled: nextReg[id]?.enabled !== false,
       pairing_code: newPairingCode,
-      pairing_expires_at: newPairingExpires,
+      pairing_expires_at: null,
     });
   } catch (error) {
     console.error("ADMIN AGENT PATCH ERROR:", error);

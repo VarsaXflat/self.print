@@ -590,7 +590,7 @@ export default function AdminPage() {
       }
       setNewAgentName("");
       setMessage(
-        `Agent "${name}" dibuat! Kode Pairing Unik (15 menit, sekali pakai): ${d.agent?.pairing_code}`
+        `Agent "${name}" dibuat! Kode Pairing Unik (berlaku 1x pakai, tanpa batas waktu): ${d.agent?.pairing_code}`
       );
       await load();
     } catch {
@@ -653,7 +653,7 @@ export default function AdminPage() {
         return;
       }
       setMessage(
-        `Kode Pairing baru untuk ${agentId} (15 menit, sekali pakai): ${d.pairing_code}`
+        `Kode Pairing baru untuk ${agentId} (berlaku 1x pakai, tanpa batas waktu): ${d.pairing_code}`
       );
       await load();
     } catch {
@@ -1402,9 +1402,8 @@ export default function AdminPage() {
                                 fontSize: 12,
                               }}
                             >
-                              Kode Pairing Unik (1x pakai):{" "}
-                              <b style={{ fontFamily: "monospace", fontSize: 13 }}>{ag.pairing_code}</b>{" "}
-                              (berlaku s/d {new Date(ag.pairing_expires_at).toLocaleTimeString("id-ID")})
+                              Kode Pairing Unik (1x pakai, langsung hangus setelah dipakai):{" "}
+                              <b style={{ fontFamily: "monospace", fontSize: 13 }}>{ag.pairing_code}</b>
                             </div>
                           )}
                         </div>
