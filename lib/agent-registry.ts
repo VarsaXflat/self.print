@@ -1,12 +1,39 @@
 import { randomBytes, scryptSync, timingSafeEqual } from "crypto";
 import { getSupabase } from "@/lib/supabase-server";
 
+export type StandPaymentConfig = {
+  cod: {
+    enabled: boolean;
+    note?: string;
+  };
+  bank: {
+    enabled: boolean;
+    bankName?: string;
+    accountNumber?: string;
+    accountHolder?: string;
+  };
+  qris: {
+    enabled: boolean;
+    storagePath?: string | null;
+    note?: string;
+  };
+};
+
+export const DEFAULT_PAYMENT_CONFIG: StandPaymentConfig = {
+  cod: { enabled: true, note: "Bayar tunai saat mengambil hasil cetak." },
+  bank: { enabled: false, bankName: "", accountNumber: "", accountHolder: "" },
+  qris: { enabled: false, storagePath: null, note: "Scan QRIS sebelum/saat pengambilan." },
+};
+
 export type AgentRegistryEntry = {
-  enabled: boolean;
+  enabled: boolean; // kontrol Server Utama (Master)
+  stand_active?: boolean; // saklar ON/OFF oleh Stand sendiri (default true)
+  username?: string | null;
   pairing_code?: string | null;
   pin_hash?: string | null;
   pin_salt?: string | null;
   activated_at?: string | null;
+  payment?: StandPaymentConfig;
 };
 
 export type AgentRegistryMap = Record<string, AgentRegistryEntry>;
@@ -28,6 +55,34 @@ export function generateAgentId(): string {
 
 export function generateAgentApiKey(): string {
   return randomBytes(24).toString("hex");
+}
+
+export function normalizeUsername(raw: string): string {
+  return String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, "");
+}
+
+export function normalizePaymentConfig(raw: any): StandPaymentConfig {
+  const src = raw && typeof raw === "object" ? raw : {};
+  return {
+    cod: {
+      enabled: src.cod?.enabled !== undefined ? Boolean(src.cod.enabled) : true,
+      note: String(src.cod?.note ?? DEFAULT_PAYMENT_CONFIG.cod.note).slice(0, 200),
+    },
+    bank: {
+      enabled: Boolean(src.bank?.enabled),
+      bankName: String(src.bank?.bankName || "").trim().slice(0, 60),
+      accountNumber: String(src.bank?.accountNumber || "").trim().slice(0, 40),
+      accountHolder: String(src.bank?.accountHolder || "").trim().slice(0, 80),
+    },
+    qris: {
+      enabled: Boolean(src.qris?.enabled),
+      storagePath: src.qris?.storagePath ? String(src.qris.storagePath) : null,
+      note: String(src.qris?.note ?? DEFAULT_PAYMENT_CONFIG.qris.note).slice(0, 200),
+    },
+  };
 }
 
 export function hashStandPin(pin: string): { hash: string; salt: string } {
@@ -72,13 +127,34 @@ export function getAgentRegistry(printerObj: Record<string, any>): AgentRegistry
   return { ...raw };
 }
 
+export function findAgentIdByIdentifier(
+  reg: AgentRegistryMap,
+  identifier: string
+): string | null {
+  const raw = String(identifier || "").trim();
+  if (!raw) return null;
+  const upper = raw.toUpperCase();
+  if (reg[upper]) return upper;
+
+  const uname = normalizeUsername(raw);
+  if (!uname) return null;
+  for (const [id, entry] of Object.entries(reg)) {
+    if (entry?.username && normalizeUsername(entry.username) === uname) {
+      return id;
+    }
+  }
+  return null;
+}
+
 export function isAgentEnabled(
   printerObj: Record<string, any>,
   agentId: string
 ): boolean {
   if (printerObj?.agentEnabled === false) return false;
   const reg = getAgentRegistry(printerObj);
-  if (reg[agentId] && reg[agentId].enabled === false) return false;
+  const entry = reg[agentId];
+  if (entry && entry.enabled === false) return false;
+  if (entry && entry.stand_active === false) return false;
   return true;
 }
 

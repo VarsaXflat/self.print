@@ -24,10 +24,21 @@ export default function AdminPage() {
   const [pin, setPin] = useState("");
   const [role, setRole] = useState<"master" | "stand">("master");
   const [standId, setStandId] = useState("");
+  const [standUsername, setStandUsername] = useState("");
   const [standPin, setStandPin] = useState("");
   const [standInfo, setStandInfo] = useState<any>(null);
+  const [paymentDraft, setPaymentDraft] = useState<any>({
+    cod: { enabled: true, note: "Bayar tunai saat mengambil hasil cetak." },
+    bank: { enabled: false, bankName: "", accountNumber: "", accountHolder: "" },
+    qris: { enabled: false, imageUrl: "", note: "Scan QRIS sebelum/saat pengambilan." },
+  });
+  const paymentEditingRef = useRef(false);
+  const [savingPayment, setSavingPayment] = useState(false);
+  const [uploadingQris, setUploadingQris] = useState(false);
+  const [togglingStandSelf, setTogglingStandSelf] = useState(false);
   const [loginMode, setLoginMode] = useState<"master" | "stand_login" | "stand_activate">("master");
   const [pairCodeInput, setPairCodeInput] = useState("");
+  const [newStandUsername, setNewStandUsername] = useState("");
   const [newStandPin, setNewStandPin] = useState("");
   const [confirmStandPin, setConfirmStandPin] = useState("");
   const [pairingBusy, setPairingBusy] = useState(false);
@@ -113,10 +124,10 @@ export default function AdminPage() {
 
   const loginStand = async () => {
     setMessage("");
-    const id = standId.trim().toUpperCase();
+    const identifier = standId.trim();
     const pwd = standPin.trim();
-    if (!id || !pwd) {
-      setMessage("Isi ID Stand dan PIN / Password stand.");
+    if (!identifier || !pwd) {
+      setMessage("Isi Username (atau ID Stand) dan PIN / Password stand.");
       return;
     }
     setPairingBusy(true);
@@ -124,7 +135,7 @@ export default function AdminPage() {
       const r = await fetch("/api/stand/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ agentId: id, password: pwd }),
+        body: JSON.stringify({ identifier, password: pwd }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) {
@@ -132,6 +143,7 @@ export default function AdminPage() {
         return;
       }
       setStandId(d.agentId);
+      setStandUsername(d.username || "");
       setStandPin(pwd);
       setRole("stand");
       setOk(true);
@@ -146,10 +158,15 @@ export default function AdminPage() {
   const activateStand = async () => {
     setMessage("");
     const code = pairCodeInput.trim().toUpperCase();
+    const uname = newStandUsername.trim().toLowerCase();
     const pwd = newStandPin.trim();
     const confirmPwd = confirmStandPin.trim();
     if (!code) {
       setMessage("Masukkan kode unik dari Server Utama.");
+      return;
+    }
+    if (uname.length < 3) {
+      setMessage("Username stand minimal 3 karakter (contoh: ghani_canon).");
       return;
     }
     if (pwd.length < 6) {
@@ -165,7 +182,7 @@ export default function AdminPage() {
       const r = await fetch("/api/stand/activate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, password: pwd }),
+        body: JSON.stringify({ code, username: uname, password: pwd }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) {
@@ -173,15 +190,17 @@ export default function AdminPage() {
         return;
       }
       setStandId(d.agentId);
+      setStandUsername(d.username || uname);
       setStandPin(pwd);
       setPairCodeInput("");
+      setNewStandUsername("");
       setNewStandPin("");
       setConfirmStandPin("");
       setRole("stand");
       setOk(true);
       setAudioOn(true);
       setMessage(
-        `Stand ${d.agentName} (${d.agentId}) aktif! Simpan ID Stand "${d.agentId}" dan PIN Anda untuk login berikutnya. Klik "Download Setup Laptop Stand" di bawah untuk memasang Print Agent.`
+        `Stand ${d.agentName} aktif! Login berikutnya cukup pakai Username "${d.username || uname}" dan PIN Anda.`
       );
     } catch {
       setMessage("Gagal mengaktifkan stand.");
@@ -223,7 +242,12 @@ export default function AdminPage() {
           return;
         }
         if (me.ok) {
-          setStandInfo(await me.json());
+          const meData = await me.json();
+          setStandInfo(meData);
+          if (meData.username) setStandUsername(meData.username);
+          if (meData.payment && !paymentEditingRef.current) {
+            setPaymentDraft(meData.payment);
+          }
         }
         return;
       }
@@ -833,6 +857,96 @@ export default function AdminPage() {
     }
   }
 
+  async function toggleStandSelf(active: boolean) {
+    setTogglingStandSelf(true);
+    setMessage("");
+    try {
+      const r = await fetch("/api/stand/me", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...getAuthHeaders(),
+        },
+        body: JSON.stringify({ standActive: active }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMessage(d.error || "Gagal mengubah status Print Agent.");
+        return;
+      }
+      setStandInfo((prev: any) =>
+        prev ? { ...prev, standActive: active, effectiveActive: prev.enabled && prev.globalEnabled && active } : prev
+      );
+      setMessage(
+        active
+          ? "Print Agent ON! Laptop stand akan otomatis mencetak antrean meski browser ditutup."
+          : "Print Agent OFF (dijeda). Laptop stand berhenti mencetak sampai Anda nyalakan kembali."
+      );
+      load();
+    } catch {
+      setMessage("Gagal mengubah status Print Agent.");
+    } finally {
+      setTogglingStandSelf(false);
+    }
+  }
+
+  async function saveStandPayment() {
+    setSavingPayment(true);
+    setMessage("");
+    try {
+      const r = await fetch("/api/stand/me", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...getAuthHeaders(),
+        },
+        body: JSON.stringify({ payment: paymentDraft }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMessage(d.error || "Gagal menyimpan metode pembayaran.");
+        return;
+      }
+      paymentEditingRef.current = false;
+      setMessage("Metode pembayaran berhasil disimpan & langsung tampil di halaman konsumen.");
+      load();
+    } catch {
+      setMessage("Gagal menyimpan metode pembayaran.");
+    } finally {
+      setSavingPayment(false);
+    }
+  }
+
+  async function uploadStandQris(file: File | null) {
+    if (!file) return;
+    setUploadingQris(true);
+    setMessage("");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const r = await fetch("/api/stand/qris", {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: fd,
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMessage(d.error || "Gagal mengunggah gambar QRIS.");
+        return;
+      }
+      setPaymentDraft((prev: any) => ({
+        ...prev,
+        qris: { ...prev.qris, enabled: true, imageUrl: d.imageUrl },
+      }));
+      setMessage("Gambar QRIS berhasil diunggah & aktif di halaman konsumen.");
+      load();
+    } catch {
+      setMessage("Gagal mengunggah gambar QRIS.");
+    } finally {
+      setUploadingQris(false);
+    }
+  }
+
   async function downloadAgentInstaller(agentId?: string) {
     setDownloadingBundle(true);
     setMessage("");
@@ -1050,15 +1164,15 @@ export default function AdminPage() {
           ) : loginMode === "stand_login" ? (
             <>
               <p>
-                Masuk ke <b>Dashboard Stand</b> menggunakan ID Stand &amp; PIN/Password
-                yang sudah Anda buat saat aktivasi.
+                Masuk ke <b>Dashboard Stand</b> menggunakan <b>Username</b> (atau ID Stand) &amp;
+                PIN/Password yang sudah Anda buat saat aktivasi.
               </p>
 
               <input
                 type="text"
-                placeholder="ID Stand (contoh: AGENT-1A2B3C)"
+                placeholder="Username Stand (contoh: ghani_canon)"
                 value={standId}
-                onChange={(e) => setStandId(e.target.value.toUpperCase())}
+                onChange={(e) => setStandId(e.target.value)}
               />
 
               <input
@@ -1085,7 +1199,7 @@ export default function AdminPage() {
               <p>
                 <b>Aktivasi pertama kali untuk Laptop Stand.</b> Masukkan{" "}
                 <b>Kode Unik</b> (1× pakai) dari Server Utama, lalu buat{" "}
-                <b>PIN / Password sendiri</b> untuk login selanjutnya.
+                <b>Username</b> &amp; <b>PIN / Password sendiri</b> untuk login selanjutnya.
               </p>
 
               <input
@@ -1093,6 +1207,13 @@ export default function AdminPage() {
                 placeholder="Kode Unik dari Server Utama (contoh: SPV-7K9M2X)"
                 value={pairCodeInput}
                 onChange={(e) => setPairCodeInput(e.target.value.toUpperCase())}
+              />
+
+              <input
+                type="text"
+                placeholder="Buat Username Stand (contoh: ghani_canon)"
+                value={newStandUsername}
+                onChange={(e) => setNewStandUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, ""))}
               />
 
               <input
@@ -1276,42 +1397,233 @@ export default function AdminPage() {
         </div>
 
         {role === "stand" && (
-          <div className="settings-panel">
-            <h2>Status &amp; Setup Laptop Stand Ini</h2>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontSize: 13, marginBottom: 12 }}>
-              <span>
-                ID Stand: <b style={{ fontFamily: "monospace" }}>{standId}</b>
-              </span>
-              <span>
-                Koneksi Agent:{" "}
-                <b style={{ color: standInfo?.online ? "#16a34a" : "#dc2626" }}>
-                  {standInfo?.online ? "ONLINE" : "OFFLINE"}
-                </b>
-              </span>
-              <span>
-                Izin Cetak (Server Utama):{" "}
-                <b style={{ color: standInfo?.enabled && standInfo?.globalEnabled ? "#16a34a" : "#dc2626" }}>
-                  {standInfo?.enabled && standInfo?.globalEnabled ? "AKTIF" : "DIJEDA SERVER UTAMA"}
-                </b>
-              </span>
-              <span>
-                Selesai dicetak: <b>{standInfo?.stats?.completed || 0}</b>
-              </span>
+          <>
+            <div className="settings-panel">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
+                <div>
+                  <h2 style={{ margin: 0 }}>Kontrol Print Agent Stand</h2>
+                  <div style={{ fontSize: 12, color: "var(--muted-foreground)", marginTop: 3 }}>
+                    {standUsername ? `@${standUsername} · ` : ""}ID: <span style={{ fontFamily: "monospace" }}>{standId}</span>
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {standInfo?.enabled && standInfo?.globalEnabled ? (
+                    <button
+                      type="button"
+                      disabled={togglingStandSelf}
+                      onClick={() => toggleStandSelf(!(standInfo?.standActive !== false))}
+                      style={{
+                        background: standInfo?.standActive !== false ? "#16a34a" : "#dc2626",
+                        color: "white",
+                      }}
+                    >
+                      {togglingStandSelf
+                        ? "Memproses..."
+                        : standInfo?.standActive !== false
+                        ? "PRINT AGENT: ON (Klik untuk OFF)"
+                        : "PRINT AGENT: OFF (Klik untuk ON)"}
+                    </button>
+                  ) : (
+                    <span
+                      style={{
+                        padding: "0.55rem 0.9rem",
+                        borderRadius: "0.6rem",
+                        background: "#dc2626",
+                        color: "white",
+                        fontSize: 13,
+                        fontWeight: 700,
+                      }}
+                    >
+                      DIJEDA OLEH SERVER UTAMA
+                    </span>
+                  )}
+
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={downloadingBundle}
+                    onClick={() => downloadAgentInstaller(standId)}
+                  >
+                    {downloadingBundle ? "Menyiapkan..." : "Download Setup Laptop (.zip)"}
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontSize: 13 }}>
+                <span>
+                  Koneksi Laptop:{" "}
+                  <b style={{ color: standInfo?.online ? "#16a34a" : "#dc2626" }}>
+                    {standInfo?.online ? "ONLINE" : "OFFLINE"}
+                  </b>
+                </span>
+                <span>
+                  Printer: <b>{standInfo?.printer_name || "Belum terhubung"}</b>
+                </span>
+                <span>
+                  Selesai dicetak: <b>{standInfo?.stats?.completed || 0}</b>
+                </span>
+              </div>
+
+              <p className="muted" style={{ marginTop: 10, marginBottom: 0, fontSize: 12 }}>
+                Setelah instalasi 1-klik dengan Auto-Start Background, Print Agent otomatis berjalan di laptop stand.
+                Anda cukup klik tombol <b>ON / OFF</b> di atas dari web (bahkan dari HP), lalu browser boleh ditutup.
+              </p>
             </div>
-            <button
-              type="button"
-              disabled={downloadingBundle}
-              onClick={() => downloadAgentInstaller(standId)}
-            >
-              {downloadingBundle
-                ? "Menyiapkan paket..."
-                : "Download 1-Klik Setup Laptop Stand Ini (.zip)"}
-            </button>
-            <p className="muted" style={{ marginTop: 10, marginBottom: 0, fontSize: 12 }}>
-              Ekstrak file ZIP di laptop ini lalu klik 2× <b>1-INSTALL-OTOMATIS.bat</b>. Pengaturan tarif,
-              pengumuman, maintenance, dan manajemen stand lain dikelola terpusat dari Server Utama.
-            </p>
-          </div>
+
+            <div className="settings-panel">
+              <h2>Metode Pembayaran Stand</h2>
+
+              <div style={{ display: "grid", gap: 14 }}>
+                <div style={{ padding: 12, borderRadius: 10, border: "1px solid var(--border)", background: "var(--background)" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
+                    <input
+                      type="checkbox"
+                      style={{ width: "auto", margin: 0 }}
+                      checked={Boolean(paymentDraft.cod?.enabled)}
+                      onChange={(e) => {
+                        paymentEditingRef.current = true;
+                        setPaymentDraft((p: any) => ({
+                          ...p,
+                          cod: { ...p.cod, enabled: e.target.checked },
+                        }));
+                      }}
+                    />
+                    COD / Bayar di Tempat
+                  </label>
+                  {paymentDraft.cod?.enabled && (
+                    <input
+                      type="text"
+                      placeholder="Catatan COD (mis. Bayar tunai saat ambil)"
+                      value={paymentDraft.cod?.note || ""}
+                      onFocus={() => { paymentEditingRef.current = true; }}
+                      onChange={(e) =>
+                        setPaymentDraft((p: any) => ({
+                          ...p,
+                          cod: { ...p.cod, note: e.target.value },
+                        }))
+                      }
+                    />
+                  )}
+                </div>
+
+                <div style={{ padding: 12, borderRadius: 10, border: "1px solid var(--border)", background: "var(--background)" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
+                    <input
+                      type="checkbox"
+                      style={{ width: "auto", margin: 0 }}
+                      checked={Boolean(paymentDraft.bank?.enabled)}
+                      onChange={(e) => {
+                        paymentEditingRef.current = true;
+                        setPaymentDraft((p: any) => ({
+                          ...p,
+                          bank: { ...p.bank, enabled: e.target.checked },
+                        }));
+                      }}
+                    />
+                    Transfer Bank
+                  </label>
+                  {paymentDraft.bank?.enabled && (
+                    <div className="grid three" style={{ marginTop: 8 }}>
+                      <input
+                        type="text"
+                        placeholder="Nama Bank (mis. BCA / BRI / Mandiri)"
+                        value={paymentDraft.bank?.bankName || ""}
+                        onFocus={() => { paymentEditingRef.current = true; }}
+                        onChange={(e) =>
+                          setPaymentDraft((p: any) => ({
+                            ...p,
+                            bank: { ...p.bank, bankName: e.target.value },
+                          }))
+                        }
+                      />
+                      <input
+                        type="text"
+                        placeholder="Nomor Rekening"
+                        value={paymentDraft.bank?.accountNumber || ""}
+                        onFocus={() => { paymentEditingRef.current = true; }}
+                        onChange={(e) =>
+                          setPaymentDraft((p: any) => ({
+                            ...p,
+                            bank: { ...p.bank, accountNumber: e.target.value },
+                          }))
+                        }
+                      />
+                      <input
+                        type="text"
+                        placeholder="Atas Nama"
+                        value={paymentDraft.bank?.accountHolder || ""}
+                        onFocus={() => { paymentEditingRef.current = true; }}
+                        onChange={(e) =>
+                          setPaymentDraft((p: any) => ({
+                            ...p,
+                            bank: { ...p.bank, accountHolder: e.target.value },
+                          }))
+                        }
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ padding: 12, borderRadius: 10, border: "1px solid var(--border)", background: "var(--background)" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
+                    <input
+                      type="checkbox"
+                      style={{ width: "auto", margin: 0 }}
+                      checked={Boolean(paymentDraft.qris?.enabled)}
+                      onChange={(e) => {
+                        paymentEditingRef.current = true;
+                        setPaymentDraft((p: any) => ({
+                          ...p,
+                          qris: { ...p.qris, enabled: e.target.checked },
+                        }));
+                      }}
+                    />
+                    QRIS
+                  </label>
+                  {paymentDraft.qris?.enabled && (
+                    <div style={{ marginTop: 8, display: "grid", gap: 8 }}>
+                      <input
+                        type="file"
+                        accept=".png,.jpg,.jpeg,.webp"
+                        disabled={uploadingQris}
+                        onChange={(e) => uploadStandQris(e.target.files?.[0] || null)}
+                      />
+                      {uploadingQris && <small>Mengunggah gambar QRIS...</small>}
+                      {paymentDraft.qris?.imageUrl && (
+                        <img
+                          src={paymentDraft.qris.imageUrl}
+                          alt="Preview QRIS"
+                          style={{ maxHeight: 180, borderRadius: 10, background: "white", padding: 6, objectFit: "contain" }}
+                        />
+                      )}
+                      <input
+                        type="text"
+                        placeholder="Catatan QRIS (mis. Tunjukkan bukti bayar saat ambil)"
+                        value={paymentDraft.qris?.note || ""}
+                        onFocus={() => { paymentEditingRef.current = true; }}
+                        onChange={(e) =>
+                          setPaymentDraft((p: any) => ({
+                            ...p,
+                            qris: { ...p.qris, note: e.target.value },
+                          }))
+                        }
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={savingPayment}
+                onClick={saveStandPayment}
+                style={{ marginTop: 12 }}
+              >
+                {savingPayment ? "Menyimpan..." : "Simpan Metode Pembayaran"}
+              </button>
+            </div>
+          </>
         )}
 
         {role === "master" && (
@@ -1607,6 +1919,11 @@ export default function AdminPage() {
                         <div>
                           <div style={{ fontWeight: 700, fontSize: 14 }}>
                             {ag.name}{" "}
+                            {ag.username && (
+                              <span style={{ fontSize: 12, color: "var(--brand-deep)", marginRight: 4 }}>
+                                @{ag.username}
+                              </span>
+                            )}
                             <span style={{ fontFamily: "monospace", fontSize: 11, opacity: 0.7 }}>
                               ({ag.id})
                             </span>
@@ -1619,9 +1936,15 @@ export default function AdminPage() {
                               </b>
                             </span>
                             <span>
-                              Status:{" "}
-                              <b style={{ color: ag.enabled ? "#16a34a" : "#d97706" }}>
-                                {ag.enabled ? "AKTIF" : "DIJEDA"}
+                              Izin Utama:{" "}
+                              <b style={{ color: ag.enabled ? "#16a34a" : "#dc2626" }}>
+                                {ag.enabled ? "ON" : "OFF"}
+                              </b>
+                            </span>
+                            <span>
+                              Saklar Stand:{" "}
+                              <b style={{ color: ag.stand_active !== false ? "#16a34a" : "#d97706" }}>
+                                {ag.stand_active !== false ? "ON" : "OFF"}
                               </b>
                             </span>
                             <span>

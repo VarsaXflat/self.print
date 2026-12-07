@@ -2,6 +2,11 @@ import { getSupabase } from "@/lib/supabase-server";
 import { NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 import { detectPageCount } from "./page-counter";
+import {
+  DEFAULT_PAYMENT_CONFIG,
+  getAgentRegistry,
+  normalizePaymentConfig,
+} from "@/lib/agent-registry";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -249,6 +254,50 @@ export async function GET(req: Request) {
         return sanitizeJobForConsumer(job, isOwner);
       });
 
+    const reg = getAgentRegistry(s.printer || {});
+    const { data: activeAgents } = await supabase
+      .from("agents")
+      .select("id, name, last_seen")
+      .order("last_seen", { ascending: false });
+
+    let activePayment = {
+      standId: "",
+      standName: "",
+      cod: DEFAULT_PAYMENT_CONFIG.cod,
+      bank: DEFAULT_PAYMENT_CONFIG.bank,
+      qris: { ...DEFAULT_PAYMENT_CONFIG.qris, imageUrl: "" },
+    };
+
+    const orderedAgentIds = (activeAgents || []).map((a: any) => String(a.id));
+    for (const id of Object.keys(reg)) {
+      if (!orderedAgentIds.includes(id)) orderedAgentIds.push(id);
+    }
+
+    const pickedId =
+      orderedAgentIds.find((id) => {
+        const e = reg[id];
+        return e && e.enabled !== false && e.stand_active !== false && e.payment;
+      }) ||
+      orderedAgentIds.find((id) => Boolean(reg[id]?.payment)) ||
+      "";
+
+    if (pickedId) {
+      const p = normalizePaymentConfig(reg[pickedId]?.payment);
+      const aRow = (activeAgents || []).find((a: any) => a.id === pickedId);
+      activePayment = {
+        standId: pickedId,
+        standName: aRow?.name || pickedId,
+        cod: p.cod,
+        bank: p.bank,
+        qris: {
+          ...p.qris,
+          imageUrl: p.qris.storagePath
+            ? `/api/qris/${encodeURIComponent(pickedId)}`
+            : "",
+        },
+      };
+    }
+
     return NextResponse.json(
       {
         jobs: visibleJobs,
@@ -270,6 +319,7 @@ export async function GET(req: Request) {
           ),
         },
         announcement: s.announcement,
+        payment: activePayment,
         printer: {
           name:
             s.printer?.name || "",
@@ -334,6 +384,7 @@ export async function POST(req: Request) {
     let laminating = false;
     let nativeSettings = true;
     let note = "";
+    let paymentMethod = "";
 
     let id = "";
     let ext = "";
@@ -359,6 +410,7 @@ export async function POST(req: Request) {
       laminating = Boolean(body.laminating === true || String(body.laminating) === "true");
       nativeSettings = body.native_settings === undefined ? true : Boolean(body.native_settings === true || String(body.native_settings) === "true");
       note = String(body.note || "").trim();
+      paymentMethod = String(body.payment_method || "").trim().toLowerCase();
 
       id = String(body.job_id || "").trim();
       storagePath = String(body.storage_path || "").trim();
@@ -418,6 +470,7 @@ export async function POST(req: Request) {
       laminating = String(form.get("laminating") || "false") === "true";
       nativeSettings = String(form.get("native_settings") || "true") === "true";
       note = String(form.get("note") || "").trim();
+      paymentMethod = String(form.get("payment_method") || "").trim().toLowerCase();
 
       if (!senderName) {
         return NextResponse.json({ error: "Nama pengirim wajib diisi." }, { status: 400 });
@@ -539,6 +592,20 @@ export async function POST(req: Request) {
     const now = new Date().toISOString();
     const historyExpiresAt = null;
 
+    const paymentLabel =
+      paymentMethod === "qris"
+        ? "QRIS"
+        : paymentMethod === "bank"
+        ? "Transfer Bank"
+        : paymentMethod === "cod"
+        ? "COD (Bayar di Tempat)"
+        : "";
+    const finalNote = paymentLabel
+      ? note
+        ? `[Bayar: ${paymentLabel}] ${note}`
+        : `[Bayar: ${paymentLabel}]`
+      : note;
+
     const job = {
       id,
       sender_name: senderName,
@@ -565,7 +632,7 @@ export async function POST(req: Request) {
       sheets_per_copy: sheetsPerCopy,
       total_sheets: totalSheets,
       native_settings: nativeSettings,
-      note,
+      note: finalNote,
       price_per_sheet: pricePerSheet,
       total_price: total,
       status: "queued",

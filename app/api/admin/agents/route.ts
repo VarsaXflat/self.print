@@ -71,12 +71,14 @@ export async function GET(req: Request) {
       return {
         id: a.id,
         name: a.name || a.id,
+        username: entry?.username || "",
         printer_name: a.printer_name || "",
         paper_sizes: Array.isArray(a.paper_sizes) ? a.paper_sizes : [],
         online: isOnline,
         last_seen: a.last_seen || null,
         created_at: a.created_at || null,
         enabled: entry ? entry.enabled !== false : true,
+        stand_active: entry ? entry.stand_active !== false : true,
         activated: Boolean(entry?.pin_hash),
         pairing_code: hasValidPairing ? entry.pairing_code : null,
         stats: jobMap[a.id] || {

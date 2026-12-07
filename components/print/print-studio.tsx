@@ -88,6 +88,9 @@ export function PrintStudio() {
     React.useState("all");
   const [note, setNote] =
     React.useState("");
+  const [paymentMethod, setPaymentMethod] =
+    React.useState<"cod" | "bank" | "qris">("cod");
+  const [copiedRek, setCopiedRek] = React.useState(false);
   const [laminating, setLaminating] =
     React.useState(false);
   const [detected, setDetected] =
@@ -201,6 +204,11 @@ export function PrintStudio() {
             )
           ) {
             setMedia(String(d.defaultMedia));
+          }
+          if (d.payment) {
+            if (d.payment.cod?.enabled) setPaymentMethod("cod");
+            else if (d.payment.qris?.enabled) setPaymentMethod("qris");
+            else if (d.payment.bank?.enabled) setPaymentMethod("bank");
           }
         }
 
@@ -599,6 +607,7 @@ const sync = async () => {
             laminating,
             pages,
             note,
+            payment_method: paymentMethod,
             native_settings: true,
           }),
         });
@@ -1187,6 +1196,115 @@ const sync = async () => {
                     placeholder="Contoh: tolong staples 2 lembar..."
                   />
                 </label>
+
+                {(settings.payment?.cod?.enabled ||
+                  settings.payment?.bank?.enabled ||
+                  settings.payment?.qris?.enabled) && (
+                  <div className="mt-5 rounded-xl border border-border bg-background/70 p-4">
+                    <div className="text-sm font-semibold mb-3">
+                      Metode Pembayaran
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {settings.payment?.cod?.enabled && (
+                        <button
+                          type="button"
+                          onClick={() => setPaymentMethod("cod")}
+                          className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                            paymentMethod === "cod"
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-card text-foreground hover:bg-muted"
+                          }`}
+                        >
+                          COD / Tunai
+                        </button>
+                      )}
+                      {settings.payment?.bank?.enabled && (
+                        <button
+                          type="button"
+                          onClick={() => setPaymentMethod("bank")}
+                          className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                            paymentMethod === "bank"
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-card text-foreground hover:bg-muted"
+                          }`}
+                        >
+                          Transfer Bank
+                        </button>
+                      )}
+                      {settings.payment?.qris?.enabled && (
+                        <button
+                          type="button"
+                          onClick={() => setPaymentMethod("qris")}
+                          className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                            paymentMethod === "qris"
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-card text-foreground hover:bg-muted"
+                          }`}
+                        >
+                          QRIS
+                        </button>
+                      )}
+                    </div>
+
+                    {paymentMethod === "cod" && settings.payment?.cod?.enabled && (
+                      <p className="mt-3 text-xs text-muted-foreground">
+                        {settings.payment.cod.note || "Bayar tunai saat mengambil hasil cetak."}
+                      </p>
+                    )}
+
+                    {paymentMethod === "bank" && settings.payment?.bank?.enabled && (
+                      <div className="mt-3 rounded-lg border border-border bg-card p-3 text-xs space-y-1">
+                        <div>
+                          Bank: <b>{settings.payment.bank.bankName || "-"}</b>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span>
+                            No. Rekening:{" "}
+                            <b className="font-mono">{settings.payment.bank.accountNumber || "-"}</b>
+                          </span>
+                          {settings.payment.bank.accountNumber && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(settings.payment.bank.accountNumber);
+                                setCopiedRek(true);
+                                setTimeout(() => setCopiedRek(false), 1800);
+                              }}
+                              className="rounded border border-border px-2 py-0.5 text-[11px] hover:bg-muted"
+                            >
+                              {copiedRek ? "Tersalin!" : "Salin"}
+                            </button>
+                          )}
+                        </div>
+                        <div>
+                          Atas Nama: <b>{settings.payment.bank.accountHolder || "-"}</b>
+                        </div>
+                      </div>
+                    )}
+
+                    {paymentMethod === "qris" && settings.payment?.qris?.enabled && (
+                      <div className="mt-3 text-center space-y-2">
+                        {settings.payment.qris.imageUrl ? (
+                          <img
+                            src={settings.payment.qris.imageUrl}
+                            alt="QRIS Pembayaran"
+                            className="mx-auto max-h-64 rounded-xl border border-border bg-white p-2 object-contain"
+                          />
+                        ) : (
+                          <p className="text-xs text-muted-foreground">
+                            Gambar QRIS belum diunggah oleh stand.
+                          </p>
+                        )}
+                        {settings.payment.qris.note && (
+                          <p className="text-xs text-muted-foreground">
+                            {settings.payment.qris.note}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <button

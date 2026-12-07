@@ -46,28 +46,39 @@ export async function operatorOrAdminOk(req: Request): Promise<OperatorAuth> {
     return { ok: true, role: "master" };
   }
 
-  const standId = (req.headers.get("x-stand-id") || "").trim().toUpperCase();
+  const standId = (req.headers.get("x-stand-id") || "").trim();
   const standPin = (req.headers.get("x-stand-pin") || "").trim();
   if (!standId || !standPin) {
     return { ok: false };
   }
 
   try {
-    const [printerObj, agentRes] = await Promise.all([
-      loadSettingsPrinter(),
-      getSupabase()
-        .from("agents")
-        .select("id, name")
-        .eq("id", standId)
-        .maybeSingle(),
-    ]);
+    const printerObj = await loadSettingsPrinter();
+    const reg = getAgentRegistry(printerObj);
+    const resolvedId =
+      reg[standId.toUpperCase()]
+        ? standId.toUpperCase()
+        : Object.entries(reg).find(
+            ([, e]) =>
+              e?.username &&
+              e.username.toLowerCase() === standId.toLowerCase()
+          )?.[0] || "";
+
+    if (!resolvedId) {
+      return { ok: false };
+    }
+
+    const agentRes = await getSupabase()
+      .from("agents")
+      .select("id, name")
+      .eq("id", resolvedId)
+      .maybeSingle();
 
     if (agentRes.error || !agentRes.data) {
       return { ok: false };
     }
 
-    const reg = getAgentRegistry(printerObj);
-    const entry = reg[standId];
+    const entry = reg[resolvedId];
     if (!entry || !verifyStandPin(standPin, entry.pin_hash, entry.pin_salt)) {
       return { ok: false };
     }
