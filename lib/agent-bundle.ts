@@ -114,15 +114,15 @@ exit /b 0
 
 const STOP_BAT = `@echo off
 cd /d "%~dp0"
-if exist agent.pid (
-    set /p PID=<agent.pid
-    taskkill /PID %PID% /F >nul 2>nul
-    del /f /q agent.pid >nul 2>nul
-    echo Print Agent background berhasil dihentikan.
-) else (
-    echo Print Agent sedang tidak berjalan.
-)
-timeout /t 2 >nul
+if not exist agent.pid goto FALLBACK_KILL
+set /p AGENT_PID=<agent.pid
+if not "%AGENT_PID%"=="" taskkill /PID %AGENT_PID% /F >nul 2>nul
+del /f /q agent.pid >nul 2>nul
+:FALLBACK_KILL
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -like '*agent.js*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+echo Print Agent background berhasil dimatikan.
+echo Status di web akan berubah menjadi OFFLINE dalam +/- 35 detik.
+timeout /t 3 >nul
 `;
 
 export async function buildAgentZipBuffer(params: {

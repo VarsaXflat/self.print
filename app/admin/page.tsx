@@ -1528,10 +1528,10 @@ export default function AdminPage() {
                       : "Stand: TUTUP"}
                   </button>
 
-                  {standInfo?.enabled && standInfo?.globalEnabled ? (
+                  {standInfo?.enabled !== false && standInfo?.globalEnabled !== false ? (
                     <button
                       type="button"
-                      disabled={togglingStandSelf}
+                      disabled={togglingStandSelf || !standInfo}
                       onClick={() => toggleStandSelf(!(standInfo?.standActive !== false))}
                       style={{
                         background: standInfo?.standActive !== false ? "#16a34a" : "#dc2626",
