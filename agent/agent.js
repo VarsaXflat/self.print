@@ -455,6 +455,13 @@ async function processJob() {
     lastSkipReason = "";
 
     const result = await api(SERVER + "/api/agent/jobs/next");
+    if (result.paused) {
+      if (lastSkipReason !== "PAUSED_BY_ADMIN") {
+        lastSkipReason = "PAUSED_BY_ADMIN";
+        console.log("Print Agent sedang DIJEDA dari Dashboard Admin.");
+      }
+      return;
+    }
     if (!result.job) {
       return;
     }

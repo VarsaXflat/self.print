@@ -11,8 +11,9 @@ import { cn } from "@/lib/utils";
 const NAV_LINKS = [
   { label: "Fitur", href: "#fitur" },
   { label: "Cara Kerja", href: "#cara-kerja" },
-  { label: "Testimoni", href: "#testimoni" },
+  { label: "Antrean", href: "/queue" },
   { label: "FAQ", href: "#faq" },
+  { label: "Admin", href: "/admin" },
 ];
 
 export function Navbar() {

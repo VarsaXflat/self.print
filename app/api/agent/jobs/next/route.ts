@@ -48,6 +48,19 @@ export async function GET(req: Request) {
       })
       .eq("id", agentId);
 
+    const { data: settingsRow } = await supabase
+      .from("settings")
+      .select("printer")
+      .eq("id", 1)
+      .maybeSingle();
+
+    if (settingsRow?.printer?.agentEnabled === false) {
+      return NextResponse.json({
+        job: null,
+        paused: true,
+      });
+    }
+
     const { data: jobs, error } =
       await supabase
         .from("jobs")

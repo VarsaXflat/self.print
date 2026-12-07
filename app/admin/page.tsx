@@ -28,7 +28,12 @@ export default function AdminPage() {
   const [printer, setPrinter] = useState<any>({
     name: "",
     paperSizes: [],
+    agentEnabled: true,
+    agentOnline: false,
+    lastSeen: null,
   });
+  const [togglingAgent, setTogglingAgent] = useState(false);
+  const [downloadingBundle, setDownloadingBundle] = useState(false);
   const [reprint, setReprint] = useState<any>(null);
   const [priceDraft, setPriceDraft] = useState<any>({
     hvs: 500,
@@ -474,6 +479,68 @@ export default function AdminPage() {
     }
   }
 
+  async function toggleAgent(enabled: boolean) {
+    setTogglingAgent(true);
+    try {
+      const r = await fetch("/api/admin/printer", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-pin": pin,
+        },
+        body: JSON.stringify({ agentEnabled: enabled }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMessage(d.error || "Gagal mengubah status Print Agent.");
+        return;
+      }
+      setPrinter((prev: any) => ({ ...prev, agentEnabled: enabled }));
+      setMessage(
+        enabled
+          ? "Print Agent DIAKTIFKAN. Antrean akan otomatis dicetak saat laptop printer online."
+          : "Print Agent DIJEDA. Antrean tetap masuk namun tidak dicetak sampai diaktifkan kembali."
+      );
+      load();
+    } catch {
+      setMessage("Gagal mengubah status Print Agent.");
+    } finally {
+      setTogglingAgent(false);
+    }
+  }
+
+  async function downloadAgentInstaller() {
+    setDownloadingBundle(true);
+    setMessage("");
+    try {
+      const r = await fetch("/api/admin/agent-bundle", {
+        headers: {
+          "x-admin-pin": pin,
+        },
+        cache: "no-store",
+      });
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        setMessage(d.error || "Gagal mengunduh paket setup Print Agent.");
+        return;
+      }
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "SELF-PRINTV-AGENT-SETUP.zip";
+      a.click();
+      URL.revokeObjectURL(url);
+      setMessage(
+        "Paket setup berhasil diunduh! Ekstrak di laptop printer lalu klik 2x file 1-INSTALL-OTOMATIS.bat."
+      );
+    } catch {
+      setMessage("Gagal mengunduh paket setup Print Agent.");
+    } finally {
+      setDownloadingBundle(false);
+    }
+  }
+
   async function downloadManualFile(
     id: string,
     name: string
@@ -589,6 +656,13 @@ export default function AdminPage() {
     return (
       <main className="admin-container">
         <section className="admin-card">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+            <a href="/" style={{ fontSize: 13, color: "var(--muted-foreground)", textDecoration: "none" }}>
+              ← Kembali ke Web Utama
+            </a>
+            <ThemeToggle />
+          </div>
+
           <h1>Print Stand Admin</h1>
 
           <p>
@@ -656,6 +730,19 @@ export default function AdminPage() {
           </div>
 
           <div className="actions" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <a
+              href="/"
+              style={{
+                fontSize: 13,
+                padding: "0.5rem 0.75rem",
+                borderRadius: "0.6rem",
+                border: "1px solid var(--border)",
+                textDecoration: "none",
+                color: "var(--foreground)",
+              }}
+            >
+              Web Utama
+            </a>
             <ThemeToggle />
             <button onClick={load}>
               Refresh
@@ -946,9 +1033,72 @@ export default function AdminPage() {
             Printer terdeteksi:{" "}
             <b>
               {printer.name ||
-                "Windows default"}
+                "Belum ada printer fisik terhubung"}
             </b>
           </p>
+
+          <div
+            style={{
+              marginTop: 18,
+              padding: 16,
+              borderRadius: 12,
+              border: "1px solid var(--border)",
+              background: "var(--background)",
+            }}
+          >
+            <h3 style={{ margin: "0 0 8px", fontSize: 15, fontWeight: 700 }}>
+              Print Agent & Setup Otomatis Laptop Printer
+            </h3>
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: 13, marginBottom: 12 }}>
+              <span>
+                Koneksi Laptop:{" "}
+                <b style={{ color: printer.agentOnline ? "#16a34a" : "#dc2626" }}>
+                  {printer.agentOnline ? "ONLINE" : "OFFLINE"}
+                </b>
+              </span>
+              <span>
+                Mode Cetak Agent:{" "}
+                <b>{printer.agentEnabled !== false ? "AKTIF" : "DIJEDA"}</b>
+              </span>
+              {printer.lastSeen && (
+                <span style={{ color: "var(--muted-foreground)" }}>
+                  Terakhir aktif: {new Date(printer.lastSeen).toLocaleString("id-ID")}
+                </span>
+              )}
+            </div>
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              <button
+                type="button"
+                disabled={togglingAgent}
+                onClick={() => toggleAgent(printer.agentEnabled === false)}
+              >
+                {togglingAgent
+                  ? "Memproses..."
+                  : printer.agentEnabled !== false
+                  ? "Jeda Print Agent"
+                  : "Aktifkan Print Agent"}
+              </button>
+
+              <button
+                type="button"
+                className="secondary"
+                disabled={downloadingBundle}
+                onClick={downloadAgentInstaller}
+              >
+                {downloadingBundle
+                  ? "Menyiapkan paket..."
+                  : "Download 1-Klik Setup Laptop Printer (.zip)"}
+              </button>
+            </div>
+
+            <p className="muted" style={{ marginTop: 10, marginBottom: 0, fontSize: 12, lineHeight: 1.5 }}>
+              Paket ZIP sudah berisi <b>.env otomatis</b> (URL server & API Key siap pakai) serta{" "}
+              <b>1-INSTALL-OTOMATIS.bat</b> untuk memasang Node.js, dependensi Print Agent, LibreOffice (opsional),
+              shortcut Desktop, dan Auto-Start Windows di laptop yang terhubung ke printer (mis. EPSON L3210).
+            </p>
+          </div>
 
           <div
             style={{

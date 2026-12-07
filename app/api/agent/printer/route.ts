@@ -54,6 +54,15 @@ export async function POST(req: Request) {
     const now =
       new Date().toISOString();
 
+    const { data: currentSettings } = await supabase
+      .from("settings")
+      .select("printer")
+      .eq("id", 1)
+      .maybeSingle();
+
+    const agentEnabled =
+      currentSettings?.printer?.agentEnabled !== false;
+
     const printer = {
       name: String(body.name || ""),
       paperSizes,
@@ -62,6 +71,7 @@ export async function POST(req: Request) {
         typeof body.status === "object"
           ? body.status
           : null,
+      agentEnabled,
       updatedAt: now,
     };
 
