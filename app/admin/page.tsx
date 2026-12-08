@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ThemeToggle } from "@/components/site/theme-toggle";
+import { FilePreview } from "@/components/print/file-preview";
 
 const money = (n: number) =>
   `Rp ${Number(n || 0).toLocaleString("id-ID")}`;
@@ -75,6 +76,10 @@ export default function AdminPage() {
   const [togglingAgent, setTogglingAgent] = useState(false);
   const [downloadingBundle, setDownloadingBundle] = useState(false);
   const [reprint, setReprint] = useState<any>(null);
+  const [previewJob, setPreviewJob] = useState<any>(null);
+  const [previewFile, setPreviewFile] = useState<File | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState("");
   const [priceDraft, setPriceDraft] = useState<any>({
     hvs: 500,
     color: 1000,
@@ -1083,6 +1088,32 @@ export default function AdminPage() {
       setMessage("Gagal mengunduh paket setup Print Agent.");
     } finally {
       setDownloadingBundle(false);
+    }
+  }
+
+  async function openJobPreview(j: any) {
+    setPreviewJob(j);
+    setPreviewFile(null);
+    setPreviewError("");
+    setPreviewLoading(true);
+    try {
+      const r = await fetch(`/api/admin/jobs/${encodeURIComponent(j.id)}/file?inline=1`, {
+        headers: getAuthHeaders(),
+        cache: "no-store",
+      });
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        setPreviewError(d.error || "File tidak ditemukan atau gagal dimuat.");
+        return;
+      }
+      const blob = await r.blob();
+      const fname = String(j.original_name || j.filename || `${j.id}.bin`);
+      const mime = r.headers.get("content-type") || blob.type || "application/octet-stream";
+      setPreviewFile(new File([blob], fname, { type: mime }));
+    } catch {
+      setPreviewError("Gagal mengunduh file untuk preview.");
+    } finally {
+      setPreviewLoading(false);
     }
   }
 
@@ -2662,6 +2693,14 @@ export default function AdminPage() {
                   )}
 
                 <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => openJobPreview(j)}
+                >
+                  Preview File
+                </button>
+
+                <button
                   onClick={() => {
                     setReprint(j);
                     setPages(
@@ -2897,6 +2936,73 @@ export default function AdminPage() {
             </div>
           ))}
         </div>
+
+        {previewJob && (
+          <div
+            className="modal"
+            onClick={() => {
+              setPreviewJob(null);
+              setPreviewFile(null);
+              setPreviewError("");
+            }}
+          >
+            <div
+              style={{ width: "min(760px, 95vw)", maxHeight: "90vh", overflowY: "auto" }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <div>
+                  <h2 style={{ margin: 0 }}>Preview File Pesanan</h2>
+                  <div style={{ fontSize: 12, color: "var(--muted-foreground)", marginTop: 2 }}>
+                    {previewJob.sender_name || "Konsumen"} · {previewJob.original_name}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() =>
+                      downloadManualFile(
+                        previewJob.id,
+                        previewJob.original_name || previewJob.filename || `${previewJob.id}.bin`
+                      )
+                    }
+                  >
+                    Download
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreviewJob(null);
+                      setPreviewFile(null);
+                      setPreviewError("");
+                    }}
+                  >
+                    Tutup
+                  </button>
+                </div>
+              </div>
+
+              {previewLoading ? (
+                <div className="muted" style={{ padding: "2rem 0", textAlign: "center" }}>
+                  Memuat preview file...
+                </div>
+              ) : previewError ? (
+                <div className="message" style={{ marginTop: 12 }}>
+                  {previewError}
+                </div>
+              ) : (
+                <FilePreview
+                  file={previewFile}
+                  color={previewJob.color || "color"}
+                  orientation={previewJob.orientation || "portrait"}
+                  size={previewJob.size || "A4"}
+                  pagesCount={previewJob.detected_pages || 1}
+                />
+              )}
+            </div>
+          </div>
+        )}
 
         {reprint && (
           <div className="modal">
