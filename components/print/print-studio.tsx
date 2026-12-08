@@ -8,6 +8,7 @@ import {
   Upload,
   Wand2,
 } from "lucide-react";
+import { FilePreview } from "@/components/print/file-preview";
 
 const money = (n: number) =>
   `Rp ${Number(n || 0).toLocaleString("id-ID")}`;
@@ -1066,45 +1067,73 @@ const sync = async () => {
                   />
 
                   {files.length > 0 && (
-                    <div className="mt-4 space-y-2">
-                      {files.map((f, index) => (
-                        <div
-                          key={`${f.name}-${f.lastModified}-${index}`}
-                          className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background px-3 py-3 text-sm"
-                        >
-                          <div className="min-w-0">
-                            <div className="truncate font-medium">{f.name}</div>
-                            <div className="text-xs text-muted-foreground">
-                              {filePageCounts[f.name + '-' + f.lastModified + '-' + f.size] ? String(filePageCounts[f.name + '-' + f.lastModified + '-' + f.size]) + ' halaman' : 'Menghitung halaman...'}
-                            </div>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setFiles((prev) =>
-                                prev.filter((_, i) => i !== index),
-                              );
-                              if (file === f) {
-                                const remaining = files.filter(
-                                  (_, i) => i !== index,
-                                );
-                                setFile(
-                                  remaining[remaining.length - 1] || null,
-                                );
-                                setDetected(null);
-                              }
+                    <div className="mt-4 space-y-2 text-left">
+                      {files.map((f, index) => {
+                        const fKey = `${f.name}-${f.lastModified}-${f.size}`;
+                        const isSelected = file === f || (!file && index === files.length - 1);
+                        return (
+                          <div
+                            key={`${f.name}-${f.lastModified}-${index}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setFile(f);
                             }}
-                            className="shrink-0 grid h-9 w-9 place-items-center rounded-xl border border-border bg-background text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                            aria-label={`Hapus ${f.name}`}
+                            className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-3 text-sm transition cursor-pointer ${
+                              isSelected
+                                ? "border-[var(--brand)] bg-[var(--brand-soft)]/40"
+                                : "border-border bg-background hover:bg-muted/40"
+                            }`}
                           >
-                            ×
-                          </button>
-                        </div>
-                      ))}
+                            <div className="min-w-0">
+                              <div className="truncate font-medium">{f.name}</div>
+                              <div className="text-xs text-muted-foreground">
+                                {filePageCounts[fKey]
+                                  ? `${filePageCounts[fKey]} halaman`
+                                  : "Menghitung halaman..."}
+                                {files.length > 1 && isSelected ? " · Sedang dipreview" : ""}
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const remaining = files.filter((_, i) => i !== index);
+                                setFiles(remaining);
+                                if (file === f) {
+                                  setFile(remaining[remaining.length - 1] || null);
+                                  setDetected(null);
+                                }
+                              }}
+                              className="shrink-0 grid h-9 w-9 place-items-center rounded-xl border border-border bg-background text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                              aria-label={`Hapus ${f.name}`}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </label>
+
+                {files.length > 0 && (() => {
+                  const previewTarget = file || files[files.length - 1] || null;
+                  const pKey = previewTarget
+                    ? `${previewTarget.name}-${previewTarget.lastModified}-${previewTarget.size}`
+                    : "";
+                  return (
+                    <FilePreview
+                      file={previewTarget}
+                      color={color}
+                      orientation={orientation}
+                      size={size}
+                      pagesCount={pKey ? filePageCounts[pKey] : undefined}
+                    />
+                  );
+                })()}
               </div>
 
               <div className="rounded-2xl border border-border bg-card p-5 md:p-6">
